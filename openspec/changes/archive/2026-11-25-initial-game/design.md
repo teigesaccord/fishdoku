@@ -103,9 +103,9 @@ The current date lives in the URL hash, e.g. `/#/2026-11-16`. Hash routing needs
 ### Launch date
 `LAUNCH_DATE = 2026-11-16`, a Monday. Puzzle #1 is therefore a 7 x 7. Earlier dates are out of range.
 
-### Hosting: Railway
-The site deploys to Railway as a static Vite build. The first approach is to let Railway's builder (Railpack) detect the Vite app, run `npm run build`, and serve `dist/` statically. If that needs too much configuration, the fallback is a tiny static server as the start command (for example `serve dist`, listening on Railway's `$PORT`). Hash routing means neither option needs SPA rewrite rules. A Railway-generated public domain is enough for this change.
-*Alternatives:* GitHub Pages or Netlify are purely static and slightly simpler, but the user already uses Railway.
+### Hosting: GitHub Pages
+The site deploys to GitHub Pages as a static Vite build and is served at `teige.dev/fishdoku/`, because the user site (`teigesaccord.github.io`) has `teige.dev` as its custom domain. A GitHub Actions workflow on every push to `main` runs `npm ci`, `npm test` and `npm run build`, uploads `dist/` with `actions/upload-pages-artifact`, and publishes with `actions/deploy-pages`. Hash routing means no SPA rewrite rules are needed.
+*Alternatives:* Railway was the original plan (Railpack detecting the Vite app, or a `serve dist` start command on `$PORT`), because the user already uses Railway. It was dropped in favour of Pages: the repo is already published from the user site, and a static build needs no server, secrets or `$PORT` binding. Netlify is also purely static but adds a second account to manage.
 
 ### Dates
 All date math uses the player's local calendar date, built from `getFullYear/getMonth/getDate` and formatted as `YYYY-MM-DD`. Day differences are computed through `Date.UTC(y, m, d)` so daylight-saving shifts can't produce off-by-one errors. The day of the week comes from the same UTC date.
@@ -140,7 +140,7 @@ All date math uses the player's local calendar date, built from `getFullYear/get
 
 ## Migration Plan
 
-This is the first release, so there is nothing to migrate. To deploy, create a Railway project and service from the repo, let Railway build and serve the Vite output (or use the `serve dist` fallback), and generate a public domain. To roll back, redeploy the previous successful deployment from Railway's deployment history. Saved boards are keyed by date and storage version, so older builds ignore anything they don't understand.
+This is the first release, so there is nothing to migrate. To deploy, push to `main`: the GitHub Pages workflow builds `dist/` and publishes it at `teige.dev/fishdoku/`. To roll back, revert the commit and let the workflow redeploy the previous state. Saved boards are keyed by date and storage version, so older builds ignore anything they don't understand.
 
 ## Open Questions
 

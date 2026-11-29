@@ -11,7 +11,9 @@
  *
  * Two modes share this one flow (timer, clear confirmation, win lock, saving):
  * Classic and Deep Water. What differs between them (generating the puzzle,
- * drawing the board, judging a solve) lives behind a small `ModeAdapter`.
+ * drawing the board, judging a solve) lives behind a small `ModeAdapter`. The
+ * aquarium page (`#/tank`) shares the same instance too: it shows the collection
+ * in place of a board, stops the clock and never writes a board record.
  */
 
 import type { Puzzle } from "./core/puzzle";
@@ -33,10 +35,14 @@ import {
   today,
   versionFor,
 } from "./core/daily";
-import { readBoard, writeBoard } from "./storage";
-import { currentRoute, navigateTo, redirectToAvailable } from "./router";
+import { COMMON_TIER, parFor, tierFor } from "./core/par";
+import { speciesFor } from "./core/species";
+import type { AquariumEntry } from "./storage";
+import { addFish, readAquarium, readBoard, readTankOrder, writeBoard, writeTankOrder } from "./storage";
+import { currentRoute, goTank, navigateTo, redirectToAvailable } from "./router";
 import { BoardController } from "./ui/board";
 import { DeepBoardView } from "./ui/deep-board";
+import { initTank } from "./ui/tank";
 import type { HeaderModel } from "./ui/header";
 import { initHeader } from "./ui/header";
 import { initWin } from "./ui/win";
@@ -59,6 +65,17 @@ export interface AppElements {
    * mode. Created next to `boardRoot` when the entry point does not supply one.
    */
   readonly deepRoot?: HTMLElement;
+  /**
+   * Container for the aquarium page (`#/tank`), hidden while a puzzle is shown.
+   * Created next to `boardRoot` when the entry point does not supply one.
+   */
+  readonly tankRoot?: HTMLElement;
+  /**
+   * Control that opens the aquarium page, sitting in the controls row beside
+   * Clear. Disabled while the tank page is open. Created next to `clearBtn`
+   * when the entry point does not supply one.
+   */
+  readonly tankBtn?: HTMLButtonElement;
 }
 
 /** Handle returned to the entry point and to tests. */
@@ -71,6 +88,8 @@ export interface App {
   currentMode: () => Mode;
   /** Switch to a mode, keeping the date when it is playable there (else today). */
   switchMode(mode: Mode): void;
+  /** Open the aquarium page, leaving the date that was on screen untouched. */
+  openTank(): void;
   /** Reset the current date's board to empty so it can be replayed. */
   clear(): void;
   /**
@@ -89,6 +108,8 @@ interface ModeAdapter {
   render(cells: CellState[], date: string): void;
   /** Whether the cells solve the loaded puzzle. */
   isSolved(cells: CellState[]): boolean;
+  /** That date's par time in ms, from the scoring table for this mode. */
+  parMs(date: string): number;
   /** Show this mode's board and hide the other one. */
   show(): void;
 }
@@ -107,6 +128,29 @@ export function createApp(elements: AppElements): App {
       return el;
     })();
   deepRoot.hidden = true;
+
+  /** Aquarium container for `#/tank`: supplied, or created next to the boards. */
+  const tankRoot =
+    elements.tankRoot ??
+    (() => {
+      const el = document.createElement("div");
+      el.id = "tank";
+      boardRoot.insertAdjacentElement("afterend", el);
+      return el;
+    })();
+  tankRoot.hidden = true;
+
+  /** Aquarium control for `#/tank`: supplied, or created right after the clear button. */
+  const tankBtn =
+    elements.tankBtn ??
+    (() => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.id = "tank-btn";
+      el.textContent = "Tank";
+      clearBtn.insertAdjacentElement("afterend", el);
+      return el;
+    })();
 
   /** One controller reused across dates; it resizes its grid when the size changes. */
   const board = new BoardController(boardRoot, onTap);
@@ -129,6 +173,8 @@ export function createApp(elements: AppElements): App {
         date: current,
         size: sizeFor(mode, current),
         solvedMs,
+        parMs: fish?.parMs ?? parMs,
+        species: speciesFor(mode, fish?.tier ?? COMMON_TIER).name,
         baseUrl: window.location.origin + window.location.pathname,
       }),
     ),
@@ -136,12 +182,30 @@ export function createApp(elements: AppElements): App {
   headerView.onSolvedTap(() => {
     if (solved) showWin();
   });
+  // Tapping the fish the win screen just showed closes it and opens the aquarium,
+  // so the reward the player just earned is also the way into the collection.
+  winView.onEarnedTap(() => {
+    if (solved) hideAndLockSolved();
+    openTank();
+  });
+
+  /** The aquarium page view, built once and shown only on the `#/tank` route. */
+  const tankView = initTank(tankRoot);
+  tankView.onPlayToday(() => playToday());
+  // The arrangement the player last chose is theirs to keep: the tank page opens
+  // the way it was left. Only the arrangement name is stored, never a board.
+  tankView.onOrder((order) => writeTankOrder(order));
+  // The controls row keeps a permanent way into the aquarium, so the collection
+  // is reachable even in a visit where nothing gets solved.
+  tankBtn.addEventListener("click", () => openTank());
 
   /** The player's board for the current date, plus whether it is solved. */
   let cells: CellState[] = [];
   let solved = false;
   let current = "";
   let mode: Mode = "classic";
+  /** Whether the aquarium page is showing instead of a puzzle. */
+  let onTank = false;
 
   /** The classic puzzle backing `current`; cached so taps never regenerate a size-11 grid. */
   let currentPuzzle: Puzzle | null = null;
@@ -165,6 +229,9 @@ export function createApp(elements: AppElements): App {
         const pondLayout = currentPuzzle?.ponds ?? new Array(size).fill(0);
         return isSolved({ size, ponds: pondLayout }, { size, cells: c });
       },
+      parMs(date) {
+        return parFor("classic", date);
+      },
       show() {
         boardRoot.hidden = false;
         deepRoot.hidden = true;
@@ -184,6 +251,9 @@ export function createApp(elements: AppElements): App {
       },
       isSolved(c) {
         return currentTank !== null && isDeepSolved(currentTank, { size: currentTank.size, cells: c });
+      },
+      parMs(date) {
+        return parFor("deep", date);
       },
       show() {
         boardRoot.hidden = true;
@@ -206,6 +276,10 @@ export function createApp(elements: AppElements): App {
   let runningSince: number | null = null;
   /** The official first-solve time; replays after a clear never change it. */
   let solvedMs: number | null = null;
+  /** That date's par in ms, from the scoring table; shown in the header label. */
+  let parMs = 0;
+  /** The fish the current date earned, or null while that date is unsolved. */
+  let fish: AquariumEntry | null = null;
 
   /** Total time on this board including the running segment. */
   function totalElapsed(): number {
@@ -220,7 +294,8 @@ export function createApp(elements: AppElements): App {
 
   /** Start the clock if the board is unsolved and the page is visible. */
   function resumeClock(): void {
-    if (solved || runningSince !== null) return;
+    // Time only accrues on a puzzle: the tank page never runs the clock.
+    if (solved || runningSince !== null || onTank) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     runningSince = Date.now();
   }
@@ -230,15 +305,62 @@ export function createApp(elements: AppElements): App {
     headerView.setTime(solved ? solvedMs : totalElapsed());
   }
 
+  /**
+   * Show the aquarium page: no board, no clock, no date navigation. The running
+   * time segment is banked in memory but deliberately not persisted, so opening
+   * `#/tank` never changes which date's board is saved.
+   */
+  function showTank(): void {
+    onTank = true;
+    pauseClock();
+    headerRoot.hidden = true;
+    tankRoot.hidden = false;
+    boardRoot.hidden = true;
+    deepRoot.hidden = true;
+    // Date navigation is meaningless on the tank page; the clear button has no
+    // board to clear, and the tank control is where the player already is.
+    prevBtn.disabled = true;
+    nextBtn.disabled = true;
+    clearBtn.disabled = true;
+    tankBtn.disabled = true;
+    tankView.show(readAquarium(), readTankOrder());
+  }
+
+  /**
+   * Open the aquarium page from a puzzle. The URL gains a `#/tank` history entry
+   * so the browser's back button returns to the date that was on screen, and the
+   * saved board for that date is left exactly as it was.
+   */
+  function openTank(): void {
+    if (onTank) return;
+    goTank();
+    showTank();
+  }
+
+  /** Leave the tank page and play today's puzzle, keeping the current mode. */
+  function playToday(): void {
+    navigateTo(today(), mode);
+    const route = currentRoute();
+    load(route.mode, route.date);
+  }
+
   /** Build and load the puzzle + board for a playable date in a mode. */
   function load(nextMode: Mode, date: string): void {
     // Bank and save the time spent on the board we are leaving (in its own mode).
+    // `persist()` is a no-op while the tank page is showing, so returning to play
+    // leaves that date's saved board exactly as it was.
     if (current !== "") {
       pauseClock();
       persist();
     }
+    onTank = false;
+    headerRoot.hidden = false;
+    tankRoot.hidden = true;
+    // Back on a puzzle board, so the aquarium control works again.
+    tankBtn.disabled = false;
     mode = nextMode;
     current = date;
+    parMs = adapter().parMs(date);
     const count = adapter().setup(date);
     adapter().show();
 
@@ -250,11 +372,15 @@ export function createApp(elements: AppElements): App {
       solved = stored.solved;
       elapsedMs = stored.elapsedMs;
       solvedMs = stored.solvedMs;
+      // A solved date always has a fish: either the one it earned when it was
+      // solved, or a backfill for a board saved before the aquarium existed.
+      fish = solved ? ensureFish() : null;
     } else {
       cells = emptyCells(count);
       solved = false;
       elapsedMs = 0;
       solvedMs = null;
+      fish = null;
     }
     runningSince = null;
     resumeClock();
@@ -276,6 +402,7 @@ export function createApp(elements: AppElements): App {
       canPrev: canPrevFor(mode, current),
       canNext: canNextFor(mode, current),
       mode,
+      parMs,
     };
   }
 
@@ -287,11 +414,17 @@ export function createApp(elements: AppElements): App {
       solvedMs,
       replayMs,
       mode,
+      // The fish this date earned, with the par it was scored against.
+      parMs: fish?.parMs ?? parMs,
+      species: speciesFor(mode, fish?.tier ?? COMMON_TIER),
     } satisfies WinModel);
   }
 
   /** Persist the current board to storage. */
   function persist(): void {
+    // The tank page never writes a board record: opening it must leave the
+    // previously viewed date exactly as it was saved.
+    if (onTank) return;
     writeBoard(
       current,
       {
@@ -303,6 +436,31 @@ export function createApp(elements: AppElements): App {
       },
       mode,
     );
+  }
+
+  /**
+   * Ensure the current solved date has a fish, and return it. The entry carries
+   * the tier and times of the solve that earned it, and is deduped on `(mode,
+   * date)`: a replay after a clear, a reload or a revisit of an already-solved
+   * date can never add a second fish or upgrade the first one. A board saved
+   * before solve times existed backfills as the mode's common species with no
+   * time, rather than being scored against a zero.
+   */
+  function ensureFish(): AquariumEntry {
+    const find = () =>
+      readAquarium().find((entry) => entry.mode === mode && entry.date === current);
+    const existing = find();
+    if (existing) return existing;
+    const entry: AquariumEntry = {
+      mode,
+      date: current,
+      tier: tierFor(solvedMs, parMs) ?? COMMON_TIER,
+      timeMs: solvedMs,
+      parMs,
+    };
+    addFish(entry);
+    // The stored entry wins over the one just built: it is the solve that counts.
+    return find() ?? entry;
   }
 
   /** Handle a tap that advances `index` to `nextState`; only acts when unsolved. */
@@ -321,6 +479,8 @@ export function createApp(elements: AppElements): App {
       pauseClock();
       solved = true;
       if (solvedMs === null) solvedMs = elapsedMs;
+      // The fish is earned exactly when the solve is first recorded.
+      fish = ensureFish();
       persist();
       adapter().render(cells, current);
       headerView.render(headerModel());
@@ -347,6 +507,8 @@ export function createApp(elements: AppElements): App {
    * layer for Deep Water.
    */
   function clear(): void {
+    // Nothing to clear while the aquarium page is showing.
+    if (onTank) return;
     // Clearing mid-attempt keeps the clock running (no free restarts). Once the
     // puzzle has been solved, a clear starts a fresh, unofficial replay timer;
     // the official solvedMs is untouched.
@@ -428,17 +590,25 @@ export function createApp(elements: AppElements): App {
   /** Reload for whatever mode and date the URL now points at (back/forward, deep links). */
   function handleUrl(): void {
     const route = currentRoute();
-    if (route.mode !== mode || route.date !== current) load(route.mode, route.date);
+    if (route.view === "tank") {
+      if (!onTank) showTank();
+      return;
+    }
+    // Coming back from the tank page always reloads: that board was hidden, not
+    // left on screen.
+    if (onTank || route.mode !== mode || route.date !== current) load(route.mode, route.date);
   }
 
   const app: App = {
     currentDate: () => current,
     currentMode: () => mode,
     switchMode,
+    openTank,
     start() {
       redirectToAvailable();
       const route = currentRoute();
-      load(route.mode, route.date);
+      if (route.view === "tank") showTank();
+      else load(route.mode, route.date);
       window.addEventListener("hashchange", handleUrl);
       // pushState is silent across browsers; popstate covers browser back/forward.
       window.addEventListener("popstate", handleUrl);

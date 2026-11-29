@@ -154,6 +154,7 @@ button:disabled {
 
 #controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   justify-content: center;
@@ -178,6 +179,13 @@ button:disabled {
 
 #clear-btn {
   min-width: 132px;
+}
+
+/* The aquarium control sits with the date controls but is not navigation, so
+   it takes the fish colour rather than the neutral button border. */
+#tank-btn {
+  border-color: var(--fish);
+  color: var(--fish);
 }
 
 /* Second-tap state of the two-tap clear confirmation. */
@@ -700,4 +708,567 @@ button:disabled {
   margin-top: 4px;
   font-size: 0.75rem;
   color: var(--muted);
+}
+
+/* Weekday size ramp in How to play. */
+.help-ramp {
+  margin: 4px 0 10px;
+}
+
+.help-ramp pre {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--grid-line);
+  border-radius: 6px;
+  background: var(--cell-bg);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--fg);
+  overflow-x: auto;
+}
+
+.help-ramp figcaption {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* Win screen: the fish this solve added, drawn with the same glyph the tank
+   page uses, so the reward and the collection match. It is also the control that
+   opens the aquarium, so it keeps a 44px tap target. */
+.win-earned {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  font-size: 0.95rem;
+  color: var(--fish);
+  border-color: var(--fish);
+  background: var(--fish-soft);
+}
+
+.win-earned[hidden] {
+  display: none;
+}
+
+/* Par and species tables in How to play: same quiet pre-box as the ramp. */
+.help-par,
+.help-species {
+  margin: 4px 0 10px;
+}
+
+.help-par pre,
+.help-species pre {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--grid-line);
+  border-radius: 6px;
+  background: var(--cell-bg);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--fg);
+  overflow-x: auto;
+}
+
+.help-par figcaption,
+.help-species figcaption {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------------------
+   Aquarium tank page (#/tank). Every fish is an ASCII glyph from core/species.ts:
+   the shape carries the species, so the page reads in grayscale and in both
+   themes, and no image asset is needed. */
+
+/* `hidden` must win over the tank's own display rule, as with the boards. */
+#tank[hidden] {
+  display: none;
+}
+
+#tank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 720px;
+  padding: 8px 0 24px;
+}
+
+.tank-art {
+  margin: 0 0 10px;
+  font-size: 1.1rem;
+  color: var(--fish);
+  white-space: pre;
+}
+
+.tank-counts {
+  margin-bottom: 12px;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+/* Counts per tier, one line per mode the player has fish in. */
+.tank-tiers {
+  margin-bottom: 10px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.tank-tier-line {
+  line-height: 1.5;
+}
+
+.tank-tier-line[data-mode="deep"] {
+  color: var(--fish);
+}
+
+/* Arrangement controls, under the counts: tapping one sends the fish swimming
+   into that order. The arrangement in force is marked, and every control stays
+   a 44px tap target that wraps rather than scrolls on a phone. */
+.tank-order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.tank-order-btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.tank-order-btn.tank-order-active {
+  border-color: var(--fish);
+  color: var(--fg);
+  background: var(--fish-soft);
+}
+
+.tank-order-btn[disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* The glass. Everything in here is placed by percentage, so the scene survives
+   a resize from desktop to phone, and it grows taller when a ranked tank needs
+   more rows. The water is tinted; the ASCII furniture does the character work. */
+.tank-water {
+  /* Tank-only colours: weed, coral and the sand bed, tuned for both themes. */
+  --weed: #2f7d4f;
+  --coral: #c4624f;
+  --sand: rgba(176, 142, 92, 0.22);
+  --shaft: rgba(255, 255, 255, 0.35);
+
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: max(300px, calc(var(--rank-rows, 1) * 3.4rem + 6rem));
+  overflow: hidden;
+  border: 2px solid var(--pond-line);
+  border-radius: 14px;
+  background: linear-gradient(to bottom, rgba(18, 101, 122, 0.04), var(--fish-soft) 55%, rgba(18, 101, 122, 0.2));
+  /* The decorations are small multi-line ASCII pieces; they scale down on a
+     phone so a castle still fits beside its neighbours. */
+  --decor-size: clamp(0.5rem, 1.7vw, 0.72rem);
+}
+
+@media (prefers-color-scheme: dark) {
+  .tank-water {
+    --weed: #6fbf7f;
+    --coral: #ef8f78;
+    --sand: rgba(214, 186, 140, 0.14);
+    --shaft: rgba(127, 212, 208, 0.12);
+
+    background: linear-gradient(to bottom, rgba(127, 212, 208, 0.03), var(--fish-soft) 55%, rgba(127, 212, 208, 0.2));
+  }
+}
+
+/* Light falling through the surface: a few soft slanted shafts that slowly
+   shimmer. Behind everything, and never in the way of a tap. */
+.tank-water::before {
+  content: "";
+  position: absolute;
+  inset: 0 -20%;
+  z-index: -1;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    105deg,
+    transparent 0 9%,
+    var(--shaft) 11% 13%,
+    transparent 16% 27%
+  );
+  mask-image: linear-gradient(to bottom, #000, transparent 75%);
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent 75%);
+  opacity: 0.5;
+  animation: tank-shimmer 14s ease-in-out infinite alternate;
+}
+
+@keyframes tank-shimmer {
+  from {
+    transform: translateX(-3%);
+    opacity: 0.35;
+  }
+
+  to {
+    transform: translateX(3%);
+    opacity: 0.6;
+  }
+}
+
+/* The surface ripple and the gravel bed are long ASCII lines, deliberately
+   wider than the glass and clipped by it, so they fill any width. */
+.tank-surface {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 0;
+  width: 160%;
+  color: var(--fish);
+  opacity: 0.3;
+  white-space: pre;
+  animation-name: tank-ripple;
+  animation-duration: 9s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+/* The bed is a band of sand along the bottom tenth of the glass, with the
+   gravel line strewn across it. A percentage height keeps the furniture, which
+   is stood on the bed by percentage, sitting on it at any tank height. */
+.tank-gravel {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 160%;
+  height: 10%;
+  min-height: 1.4rem;
+  padding-top: 0.2rem;
+  overflow: hidden;
+  background: linear-gradient(to bottom, var(--sand), color-mix(in srgb, var(--sand) 100%, var(--muted) 15%));
+  border-top: 1px dashed color-mix(in srgb, var(--muted) 30%, transparent);
+  color: var(--muted);
+  white-space: pre;
+  font-size: 0.8rem;
+  line-height: 1.1;
+}
+
+/* Furniture stands on the bed, so it is centred on its point horizontally and
+   anchored by its base. Bubbles float in the open water and rise instead. */
+.tank-decor {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  color: var(--fish);
+  opacity: 0.75;
+  white-space: pre;
+  font-size: var(--decor-size);
+  line-height: 1.05;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+}
+
+/* Hard furniture sits a step back, so weed and coral grow in front of it. */
+.tank-decor[data-kind="castle"],
+.tank-decor[data-kind="chest"],
+.tank-decor[data-kind="anchor"] {
+  z-index: 0;
+  color: var(--fg);
+  opacity: 0.5;
+}
+
+.tank-decor[data-kind="rock"],
+.tank-decor[data-kind="shell"] {
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+.tank-decor[data-kind="coral"] {
+  color: var(--coral);
+}
+
+/* Weed sways from its root: the transform origin is the base of the piece,
+   and the sway keeps the centring translate so it never leaves its spot. */
+.tank-decor[data-kind="plant"] {
+  z-index: 2;
+  color: var(--weed);
+  transform-origin: 50% 100%;
+  animation: tank-sway 5.5s ease-in-out infinite alternate;
+}
+
+.tank-decor[data-kind="plant"]:nth-of-type(2n) {
+  animation-duration: 7s;
+  animation-delay: -2s;
+}
+
+@keyframes tank-sway {
+  from {
+    transform: translate(-50%, -100%) skewX(-6deg);
+  }
+
+  to {
+    transform: translate(-50%, -100%) skewX(6deg);
+  }
+}
+
+.tank-decor[data-kind="bubble"] {
+  z-index: 0;
+  opacity: 0.4;
+  font-size: 0.8rem;
+  animation-name: tank-bubble;
+  animation-timing-function: ease-in;
+  animation-iteration-count: infinite;
+}
+
+/* A fish's seat: the point in the water it is centred on. Loose fish sit at
+   their own spot, driven from `--fx`/`--fy`; a ranked fish gets an explicit
+   seat. The seat is a position and the travel is a transform, which is what
+   lets the wander, the tail beat and the swim into order coexist on one fish:
+   `ui/tank.ts` parks a fish at its old seat with `transition: none` inline,
+   then releases it, and this transition carries it to the new seat. */
+.tank-fish-slot {
+  position: absolute;
+  left: var(--fx, 50%);
+  top: var(--fy, 40%);
+  transform: translate(-50%, -50%);
+  transition: transform 900ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--rank-delay, 0ms);
+  animation-name: tank-spawn;
+  animation-duration: 700ms;
+  animation-delay: var(--spawn-delay, 0ms);
+  animation-fill-mode: backwards;
+  z-index: 3;
+}
+
+/* Fish are absolutely positioned by their seat, so the control itself only has
+   to be a comfortable tap target. */
+.tank-fish {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 10px;
+  /* No box: the fish swims free in the water. The control stays a 44px tap
+     target, but only the glyph is drawn. */
+  background: transparent;
+  color: var(--fish);
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  /* The wander. Waypoints, tempo and start delay come from `core/swim.ts` as
+     custom properties derived from that fish's mode and date, so the same fish
+     always swims the same way and no two fish move in lockstep. */
+  animation-name: tank-drift;
+  animation-duration: var(--wander);
+  animation-delay: var(--wander-delay);
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Hover lights the fish itself rather than drawing a box around it; keyboard
+   focus keeps the site-wide outline so a focused fish is still findable. */
+.tank-fish:hover {
+  background: transparent;
+  text-shadow: 0 0 6px var(--fish);
+}
+
+/* Rarer fish glow faintly. This is decoration only: the glyphs differ by
+   shape, so the species stay apart in grayscale. */
+.tank-fish[data-tier="3"],
+.tank-fish[data-tier="4"] {
+  text-shadow: 0 0 4px var(--fish-soft), 0 0 8px var(--fish-soft);
+}
+
+/* The tail beat. Each glyph sits in its own `.tank-fish-body` so this bob and
+   tilt never fight the wander (on the button) or the seat change (on the slot).
+   Facing and tilt come from `core/swim.ts`, so a long glyph that faces left is
+   mirrored rather than redrawn, and no two fish beat in step. */
+.tank-fish-body {
+  display: inline-block;
+  transform: scaleX(var(--swim-face)) rotate(0deg);
+  animation-name: tank-beat;
+  animation-duration: var(--beat);
+  animation-delay: var(--beat-delay);
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes tank-beat {
+  0%,
+  100% {
+    transform: scaleX(var(--swim-face)) rotate(0deg);
+  }
+
+  50% {
+    transform: scaleX(var(--swim-face)) rotate(var(--swim-tilt));
+  }
+}
+
+@keyframes tank-drift {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+
+  25% {
+    transform: translate(var(--p1x), var(--p1y));
+  }
+
+  50% {
+    transform: translate(var(--p2x), var(--p2y));
+  }
+
+  75% {
+    transform: translate(var(--p3x), var(--p3y));
+  }
+}
+
+@keyframes tank-spawn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tank-ripple {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(-25%);
+  }
+}
+
+@keyframes tank-bubble {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -100%);
+  }
+
+  20% {
+    opacity: 0.4;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(-50%, -100%) translateY(-140px);
+  }
+}
+
+/* Ordered fish hold their seats: the wander stops so the rows read as rows,
+   while the tail beat carries on and the tank stays alive. The seat transition
+   on `.tank-fish-slot` is what swims them into line. */
+.tank-water.tank-ranked .tank-fish {
+  animation-name: none;
+  transform: none;
+}
+
+.tank-empty {
+  margin: 18px 0;
+  font-size: 0.85rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.tank-empty[hidden] {
+  display: none;
+}
+
+.tank-provenance {
+  width: 100%;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--panel-border);
+  border-radius: 8px;
+  font-size: 0.78rem;
+}
+
+.tank-link {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--fish);
+}
+
+.tank-link[hidden] {
+  display: none;
+}
+
+.tank-play {
+  margin-top: 16px;
+  padding: 10px 18px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+/* The tank page stays one column at every width; a phone just gets a shorter
+   glass, smaller glyphs and tighter arrangement controls. */
+@media (max-width: 420px) {
+  #tank {
+    padding: 4px 0 16px;
+  }
+
+  .tank-water {
+    min-height: max(200px, calc(var(--rank-rows, 1) * 3rem + 3.5rem));
+  }
+
+  .tank-fish {
+    font-size: 0.8rem;
+  }
+
+  .tank-order-btn {
+    padding: 8px 10px;
+    font-size: 0.72rem;
+  }
+}
+
+/* Motion is decoration, never information: species are told apart by glyph, and
+   an arrangement is told apart by order. A player who asks the device to reduce
+   motion gets a still aquarium - fish still sit in the water and still swim into
+   the arrangement they chose, instantly instead of drifting there. */
+@media (prefers-reduced-motion: reduce) {
+  .tank-fish-body {
+    animation-name: none;
+    transform: scaleX(var(--swim-face));
+  }
+
+  .tank-fish {
+    animation-name: none;
+    transform: none;
+  }
+
+  .tank-fish-slot {
+    animation-name: none;
+    transition: none;
+  }
+
+  .tank-surface,
+  .tank-water::before,
+  .tank-decor[data-kind="plant"],
+  .tank-decor[data-kind="bubble"] {
+    animation: none;
+  }
 }

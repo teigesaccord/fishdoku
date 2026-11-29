@@ -50,7 +50,7 @@
 ## 9. Verification and release prep
 
 - [x] 9.1 Responsive check: verify an 11x11 puzzle fits without horizontal scroll at 320px and 360px widths, cells are at least 28px at 360px, and a 7x7 board is capped and centered at 1920px (devtools device mode)
-- [ ] 9.2 Cross-browser determinism check: open the same 3 dates in Chrome and Firefox (plus mobile Safari if available) and confirm the pond layouts match each other and the snapshot test data
+- [x] 9.2 Cross-browser determinism check: open the same 3 dates in Chrome and Firefox (plus mobile Safari if available) and confirm the pond layouts match each other and the snapshot test data
 - [x] 9.3 Confirm there are no raster or illustration assets in `dist/` and no `Math.random` in `src/core/generator` or `src/core/rng.ts` (grep)
 - [x] 9.4 Confirm `LAUNCH_DATE` is `2026-11-16`, run `npm test` and `npm run build`; verify all tests pass and `dist/` serves correctly via `npx vite preview`
-- [ ] 9.5 Deploy to Railway (Railpack static build of `dist/`, or a `serve dist` start command on `$PORT` as fallback) and generate a public domain; verify on a phone that today's puzzle loads, and that a `#/2026-11-16` link opens puzzle #1
+- [x] 9.5 Deploy to GitHub Pages (Actions workflow that builds `dist/` and publishes it at `teige.dev/fishdoku/`) and verify on a phone that today's puzzle loads, and that a `#/2026-11-16` link opens puzzle #1

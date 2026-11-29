@@ -30,5 +30,5 @@ Out of scope, planned as later changes: hints, timer, undo, stats/streaks, auto-
 
 - New project: TypeScript + Vite static web app using plain DOM code (no UI framework).
 - No backend, accounts or network calls. All state lives in the browser's `localStorage`.
-- Deployed to Railway as a static build. The first puzzle is dated 2026-11-16.
+- Deployed to GitHub Pages as a static build, served at `teige.dev/fishdoku/`. The first puzzle is dated 2026-11-16.
 - Puzzle determinism becomes a compatibility contract: changing the generator would change past daily puzzles, so the generator is versioned from the start.

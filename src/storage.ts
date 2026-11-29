@@ -14,17 +14,32 @@
  * cookies, private window quota errors, missing API), the wrapper falls back to
  * an in-memory map so the game still works. The fallback never persists across
  * reloads, but keeps a session consistent within one page load.
+ *
+ * The personal aquarium is one more key, `fishdoku:v1:aquarium`: a JSON array of
+ * the fish the player has earned, `{ mode, date, tier, timeMs, parMs }`. It is
+ * append-only and deduped on `(mode, date)`, and it shares the same try/catch
+ * fallback as the board keys, so a blocked storage still shows the fish earned
+ * during the current visit. One last key, `fishdoku:v1:tank-order`, remembers
+ * how the player left their fish arranged; it holds a single arrangement name
+ * and can never affect the aquarium or any board.
  */
 
 import type { CellState } from "./core/puzzle";
 import type { Mode } from "./core/daily";
 import { encodeCells, decodeCells } from "./core/puzzle";
+import { parseDate } from "./core/daily";
+import { COMMON_TIER, RAREST_TIER } from "./core/par";
+import type { OrderKey } from "./core/order";
+import { DEFAULT_ORDER, isOrderKey } from "./core/order";
 
 /** Namespace for all persisted keys; bump when the schema changes. */
 export const STORAGE_PREFIX = "fishdoku:v1:board:";
 
 /** Namespace for Deep Water tanks (same payload, 2*N*N cells). */
 export const DEEP_STORAGE_PREFIX = "fishdoku:v1:deep:";
+
+/** The whole aquarium lives under one key: a JSON array of earned fish. */
+export const AQUARIUM_KEY = "fishdoku:v1:aquarium";
 
 /** A board's persisted representation: a digit string of cell states plus solved flag. */
 export interface StoredBoard {
@@ -138,4 +153,94 @@ export function writeBoard(
     solvedMs: board.solvedMs == null ? null : Math.round(board.solvedMs),
   });
   writeRaw(storageKey(date, mode), payload);
+}
+
+// ---------------------------------------------------------------------------
+// The aquarium: one append-only record of earned fish, shared by both modes.
+//
+// Stored as a JSON array under `AQUARIUM_KEY`, each entry `{ mode, date, tier,
+// timeMs, parMs }`. The tier and times are written at solve time, so retuning
+// the par table later can never re-score a fish a player already earned. Entries
+// are deduped on `(mode, date)`, which is what makes the write idempotent: no
+// sequence of clears, replays, reloads or revisits can add a second fish.
+
+/** One earned fish: the solve that earned it and what that solve was worth. */
+export interface AquariumEntry {
+  /** Which mode the puzzle was played in. */
+  readonly mode: Mode;
+  /** Local `YYYY-MM-DD` of the solved puzzle. */
+  readonly date: string;
+  /** Rarity tier the solve earned, 1 (common) .. 4 (rarest). */
+  readonly tier: number;
+  /** Solve time in ms, or null for a board solved before times were recorded. */
+  readonly timeMs: number | null;
+  /** That puzzle's par in ms, kept so the par result can be shown later. */
+  readonly parMs: number;
+}
+
+/** Whether a stored entry is structurally sound; anything else is dropped. */
+function validEntry(value: unknown): value is AquariumEntry {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Record<string, unknown>;
+  if (entry.mode !== "classic" && entry.mode !== "deep") return false;
+  if (typeof entry.date !== "string" || parseDate(entry.date) === null) return false;
+  if (typeof entry.tier !== "number" || !Number.isInteger(entry.tier)) return false;
+  if (entry.tier < COMMON_TIER || entry.tier > RAREST_TIER) return false;
+  if (entry.timeMs !== null && validMs(entry.timeMs) === null) return false;
+  return validMs(entry.parMs) !== null;
+}
+
+/** Read the whole aquarium, or an empty collection if absent/unreadable/corrupt. */
+export function readAquarium(): AquariumEntry[] {
+  const raw = readRaw(AQUARIUM_KEY);
+  if (raw === null) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(validEntry);
+  } catch {
+    return []; // corrupt payload -> treat as empty
+  }
+}
+
+/** Replace the stored collection wholesale. */
+export function writeAquarium(entries: readonly AquariumEntry[]): void {
+  writeRaw(AQUARIUM_KEY, JSON.stringify(entries));
+}
+
+/**
+ * Add one fish for a solved puzzle, deduped on `(mode, date)`. Returns the
+ * resulting collection so callers can render it without a second read. Adding
+ * an existing `(mode, date)` changes nothing, which is what keeps replays,
+ * revisits and the legacy backfill from inflating the aquarium.
+ */
+export function addFish(entry: AquariumEntry): AquariumEntry[] {
+  const entries = readAquarium();
+  for (const existing of entries) {
+    if (existing.mode === entry.mode && existing.date === entry.date) return entries;
+  }
+  const next = [...entries, entry];
+  writeAquarium(next);
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// How the player left their fish arranged. One key, one arrangement name:
+// `fishdoku:v1:tank-order`. It is a view preference, so an unreadable or unknown
+// value falls back to the default arrangement rather than failing, and writing
+// it never touches the aquarium or a board.
+
+/** The arrangement the tank page opens in. */
+export const TANK_ORDER_KEY = "fishdoku:v1:tank-order";
+
+/** The arrangement the player left the tank in, or the default if none was kept. */
+export function readTankOrder(): OrderKey {
+  const raw = readRaw(TANK_ORDER_KEY);
+  return isOrderKey(raw) ? raw : DEFAULT_ORDER;
+}
+
+/** Remember an arrangement so the next visit to the tank page opens that way. */
+export function writeTankOrder(order: OrderKey): void {
+  if (!isOrderKey(order)) return;
+  writeRaw(TANK_ORDER_KEY, order);
 }

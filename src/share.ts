@@ -2,11 +2,13 @@
  * Solve-time formatting and the Wordle-style share message.
  *
  * The share text never reveals fish positions: it only carries the puzzle
- * number, grid size, solve time and a link back to that day's puzzle, so it is
- * safe to paste into a group chat before everyone has played.
+ * number, grid size, solve time with its result against par and the species
+ * earned, and a link back to that day's puzzle, so it is safe to paste into a
+ * group chat before everyone has played.
  */
 
 import { LAYERS } from "./core/deep/puzzle";
+import { describePar, parResult } from "./core/par";
 
 /** Format milliseconds as `m:ss`, or `h:mm:ss` from one hour up. */
 export function formatTime(ms: number): string {
@@ -27,6 +29,10 @@ export interface ShareModel {
   readonly size: number;
   /** First-solve time in ms, or null for boards solved before the timer existed. */
   readonly solvedMs: number | null;
+  /** The par time that solve was scored against, in ms. */
+  readonly parMs: number;
+  /** Species the solve earned, named on the time line. */
+  readonly species: string;
   /** Absolute URL of the page (without hash); the date is appended as `#/date`. */
   readonly baseUrl: string;
   /** Which daily puzzle was solved; Classic when omitted. */
@@ -41,7 +47,13 @@ export function shareText(model: ShareModel): string {
       ? `Fishdoku Deep #${model.number} 🌊 ${LAYERS}×${model.size}×${model.size}`
       : `Fishdoku #${model.number} 🐟 ${model.size}×${model.size}`,
   ];
-  if (model.solvedMs !== null) lines.push(`⏱️ ${formatTime(model.solvedMs)}`);
+  // The first line stays exactly as before, so posts already shared still read
+  // the same. Time, par result and species ride on one line, and an untimed
+  // solve omits that whole line rather than claiming a zero time.
+  const result = parResult(model.solvedMs, model.parMs);
+  if (result !== null) {
+    lines.push(`⏱️ ${formatTime(model.solvedMs!)} · ${describePar(result)} · ${model.species}`);
+  }
   lines.push(`${model.baseUrl}#/${deep ? "deep/" : ""}${model.date}`);
   return lines.join("\n");
 }

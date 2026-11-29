@@ -3,11 +3,15 @@ import { clampDate, today } from "./core/daily";
 import {
   parseHash,
   parseRoute,
+  currentRoute,
+  currentView,
   hashFor,
   currentDate,
   currentMode,
   redirectToAvailable,
   navigateTo,
+  goTank,
+  TANK_HASH,
 } from "./router";
 
 /** Open a specific hash as the current location. */
@@ -83,12 +87,12 @@ describe("router: subpath hosting", () => {
 
 describe("router: Deep Water routes", () => {
   it("parses #/deep/<date> and #/deep as Deep, everything else as Classic", () => {
-    expect(parseRoute("#/deep/2026-12-04")).toEqual({ mode: "deep", date: "2026-12-04" });
-    expect(parseRoute("#/deep")).toEqual({ mode: "deep", date: null });
-    expect(parseRoute("#/deep/")).toEqual({ mode: "deep", date: null });
-    expect(parseRoute("#/2026-11-20")).toEqual({ mode: "classic", date: "2026-11-20" });
-    expect(parseRoute("")).toEqual({ mode: "classic", date: null });
-    expect(parseRoute("#/deeper")).toEqual({ mode: "classic", date: "deeper" });
+    expect(parseRoute("#/deep/2026-12-04")).toEqual({ view: "puzzle", mode: "deep", date: "2026-12-04" });
+    expect(parseRoute("#/deep")).toEqual({ view: "puzzle", mode: "deep", date: null });
+    expect(parseRoute("#/deep/")).toEqual({ view: "puzzle", mode: "deep", date: null });
+    expect(parseRoute("#/2026-11-20")).toEqual({ view: "puzzle", mode: "classic", date: "2026-11-20" });
+    expect(parseRoute("")).toEqual({ view: "puzzle", mode: "classic", date: null });
+    expect(parseRoute("#/deeper")).toEqual({ view: "puzzle", mode: "classic", date: "deeper" });
   });
 
   it("opens a playable shared Deep link as-is", () => {
@@ -122,5 +126,64 @@ describe("router: Deep Water routes", () => {
     expect(window.location.hash).toBe(`#/deep/${today()}`);
     expect(hashFor("deep", "2026-12-04")).toBe("#/deep/2026-12-04");
     expect(hashFor("classic", "2026-12-04")).toBe("#/2026-12-04");
+  });
+});
+
+describe("router: the tank route", () => {
+  it("reads #/tank as the tank view, not as a date", () => {
+    expect(parseRoute("#/tank")).toEqual({ view: "tank", mode: "classic", date: null });
+    expect(parseRoute("#/tank/")).toEqual({ view: "tank", mode: "classic", date: null });
+    expect(parseRoute("#/TANK")).toEqual({ view: "puzzle", mode: "classic", date: "TANK" });
+  });
+
+  it("still resolves #/<date> and #/deep/<date> as puzzle routes", () => {
+    const t = today();
+    openHash(`#/${t}`);
+    expect(currentView()).toBe("puzzle");
+    expect(currentRoute()).toEqual({ view: "puzzle", mode: "classic", date: t });
+
+    openHash(`#/deep/${t}`);
+    expect(currentView()).toBe("puzzle");
+    expect(currentRoute()).toEqual({ view: "puzzle", mode: "deep", date: t });
+  });
+
+  it("resolves a malformed date to today's Classic puzzle, unlike #/tank", () => {
+    openHash("#/not-a-date");
+    expect(currentView()).toBe("puzzle");
+    expect(currentRoute()).toEqual({ view: "puzzle", mode: "classic", date: today() });
+
+    openHash("#/tank");
+    expect(currentView()).toBe("tank");
+  });
+
+  it("leaves #/tank intact when ensuring an available date", () => {
+    openHash("#/tank");
+    expect(redirectToAvailable()).toBe(today());
+    expect(window.location.hash).toBe(TANK_HASH);
+    expect(currentView()).toBe("tank");
+  });
+
+  it("opens the tank page from a date without rewriting the hash", () => {
+    openHash(`#/${today()}`);
+    window.location.hash = TANK_HASH;
+    expect(currentView()).toBe("tank");
+    expect(window.location.hash).toBe(TANK_HASH);
+  });
+
+  it("adds a history entry for the tank page so back returns to the puzzle", () => {
+    openHash(`#/${today()}`);
+    const before = window.history.length;
+    goTank();
+    expect(window.location.hash).toBe(TANK_HASH);
+    expect(currentView()).toBe("tank");
+    expect(window.history.length).toBe(before + 1);
+  });
+
+  it("keeps the page path when opening the tank page from a subpath", () => {
+    window.history.replaceState({}, "", "/fishdoku/#/2026-11-18");
+    goTank();
+    expect(window.location.pathname).toBe("/fishdoku/");
+    expect(window.location.hash).toBe(TANK_HASH);
+    window.history.replaceState({}, "", "/");
   });
 });

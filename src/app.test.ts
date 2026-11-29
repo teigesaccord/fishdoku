@@ -3,9 +3,11 @@ import { createApp } from "./app";
 import { CellState } from "./core/puzzle";
 import { generate } from "./core/generator";
 import { singleSolution } from "./core/solver";
-import { readBoard, writeBoard } from "./storage";
-import { today, puzzleNumber, seedForDate, puzzleSize, canNext, canPrev, LAUNCH_DATE } from "./core/daily";
+import { readBoard, writeBoard, readAquarium, writeAquarium, readTankOrder, writeTankOrder } from "./storage";
+import { today, puzzleNumber, seedForDate, puzzleSize, canNext, canPrev, LAUNCH_DATE, weekdayName } from "./core/daily";
 import { DEEP_LAUNCH_DATE, numberFor, seedFor, sizeFor, versionFor } from "./core/daily";
+import { COMMON_TIER, parFor, tierFor } from "./core/par";
+import { formatTime } from "./share";
 import { generateDeep } from "./core/deep/generator";
 import { findDeepSolutions } from "./core/deep/solver";
 
@@ -67,6 +69,60 @@ function encoded(date: string): string | null {
   return b ? b.cells : null;
 }
 
+/** Fresh DOM + app opened at a given hash; storage is kept unless `wipe`. */
+function openDate(hash: string, wipe = true) {
+  if (wipe) window.localStorage.clear();
+  window.location.hash = hash;
+  const boardRoot = el("board", "board");
+  const deepRoot = el("deep-board");
+  const tankRoot = el("tank");
+  const headerRoot = el("fishdoku-header");
+  const clearBtn = button("clear-btn");
+  const tankBtn = button("tank-btn");
+  const prevBtn = button("prev-day");
+  const nextBtn = button("next-day");
+  const winOverlay = el("win-overlay", "win-hidden");
+  const app = createApp({
+    boardRoot,
+    deepRoot,
+    tankRoot,
+    headerRoot,
+    clearBtn,
+    tankBtn,
+    prevBtn,
+    nextBtn,
+    winOverlay,
+  });
+  return { app, boardRoot, deepRoot, tankRoot, headerRoot, clearBtn, tankBtn, prevBtn, nextBtn, winOverlay };
+}
+
+/** Solve the Classic puzzle for `date`, after `ms` of play. */
+function solveClassic(root: HTMLElement, date: string, ms: number): void {
+  const size = puzzleSize(date);
+  const sol = singleSolution(generate("v1", seedForDate(date), size))!;
+  vi.advanceTimersByTime(ms);
+  for (let r = 0; r < size; r++) setFish(root, r * size + sol[r]);
+}
+
+/** Solve the Deep tank for `date`, after `ms` of play. */
+function solveDeep(root: HTMLElement, date: string, ms: number): void {
+  const tank = generateDeep(versionFor("deep", date), seedFor("deep", date), sizeFor("deep", date));
+  const [sol] = findDeepSolutions(tank, 1);
+  const indices: number[] = [];
+  sol.forEach((cols, layer) => cols.forEach((c, r) => indices.push(layer * 64 + r * 8 + c)));
+  vi.advanceTimersByTime(ms);
+  for (const i of indices) setFish(root, i);
+}
+
+/** The solved board for `date`, as a cell array, for seeding legacy storage. */
+function classicCells(date: string): CellState[] {
+  const size = puzzleSize(date);
+  const sol = singleSolution(generate("v1", seedForDate(date), size))!;
+  const cells = Array.from({ length: size * size }, () => CellState.EMPTY);
+  for (let r = 0; r < size; r++) cells[r * size + sol[r]] = CellState.FISH;
+  return cells;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -84,9 +140,33 @@ describe("app: orchestration", () => {
     for (let i = 0; i < all.length; i++) {
       expect(all[i].dataset.pond).toBeTruthy();
     }
-    // Header shows puzzle #1 at launch and today's date.
+    // Header shows puzzle #1 at launch, today's date, weekday and par.
     const sub = f.headerRoot.querySelector(".fish-sub") as HTMLElement;
-    expect(sub.textContent).toBe(`Puzzle #${puzzleNumber(today())} · ${today()}`);
+    expect(sub.textContent).toBe(`Puzzle #${puzzleNumber(today())} · ${today()} · ${weekdayName(today())} · par ${formatTime(parFor("classic", today()))}`);
+  });
+
+  it("names the viewed date's weekday, not today's, and follows the previous-day control", () => {
+    const f = fresh();
+    // A fixed Saturday date, regardless of the day this test runs on.
+    window.location.hash = "#/2026-11-21";
+    f.app.start();
+    const sub = f.headerRoot.querySelector(".fish-sub") as HTMLElement;
+    expect(sub.textContent).toBe(`Puzzle #${puzzleNumber("2026-11-21")} · 2026-11-21 · Saturday · par ${formatTime(parFor("classic", "2026-11-21"))}`);
+    // Stepping back moves the date and the weekday together.
+    f.prevBtn.click();
+    expect(sub.textContent).toBe(`Puzzle #${puzzleNumber("2026-11-20")} · 2026-11-20 · Friday · par ${formatTime(parFor("classic", "2026-11-20"))}`);
+  });
+
+  it("opens a Saturday and a Sunday date as playable puzzles with the right weekday and size", () => {
+    for (const [date, name] of [["2026-11-21", "Saturday"], ["2026-11-22", "Sunday"]] as const) {
+      const f = fresh();
+      window.location.hash = `#/${date}`;
+      f.app.start();
+      const n = puzzleSize(date);
+      expect(f.boardRoot.querySelectorAll<HTMLButtonElement>("button.board-cell").length).toBe(n * n);
+      const sub = f.headerRoot.querySelector(".fish-sub") as HTMLElement;
+      expect(sub.textContent).toBe(`Puzzle #${puzzleNumber(date)} · ${date} · ${name} · par ${formatTime(parFor("classic", date))}`);
+    }
   });
 
   it("persists a tap to storage and reflects it on re-render", () => {
@@ -382,7 +462,20 @@ describe("app: Deep Water mode", () => {
     expect(deepCells(f.deepRoot).length).toBe(2 * 64);
     expect(f.deepRoot.querySelectorAll(".deep-layer").length).toBe(2);
     const sub = f.headerRoot.querySelector(".fish-sub")!;
-    expect(sub.textContent).toBe(`Deep #${numberFor("deep", date)} · ${date}`);
+    expect(sub.textContent).toBe(`Deep #${numberFor("deep", date)} · ${date} · ${weekdayName(date)} · par ${formatTime(parFor("deep", date))}`);
+  });
+
+  it("keeps two 8 x 8 layers on different weekdays, whatever the weekday shown", () => {
+    // The Deep launch Monday and the Tuesday after it: different weekday, same tank.
+    for (const date of ["2026-11-23", "2026-11-24"]) {
+      const f = openAt(`#/deep/${date}`);
+      f.app.start();
+      expect(deepCells(f.deepRoot).length).toBe(2 * 64);
+      expect(f.deepRoot.querySelectorAll(".deep-layer").length).toBe(2);
+      const sub = f.headerRoot.querySelector(".fish-sub")!;
+      expect(sub.textContent).toBe(`Deep #${numberFor("deep", date)} · ${date} · ${weekdayName(date)} · par ${formatTime(parFor("deep", date))}`);
+    }
+    expect(weekdayName("2026-11-23")).not.toBe(weekdayName("2026-11-24"));
   });
 
   it("saves Deep progress separately and restores it on reload", () => {
@@ -507,5 +600,340 @@ describe("app: Deep Water mode", () => {
     f.app.switchMode("deep");
     expect(deepCells(f.deepRoot).every((c) => c.dataset.state === "empty")).toBe(true);
     expect((f.headerRoot.querySelector(".solved-badge") as HTMLElement).hidden).toBe(true);
+  });
+});
+
+
+describe("app: the aquarium", () => {
+  it("earns one fish the first time a puzzle is solved, scored against par", () => {
+    // The launch Monday is a 7x7 with a 1:00 par, so 0:20 is under half par.
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    solveClassic(f.boardRoot, LAUNCH_DATE, 20_000);
+
+    const entries = readAquarium();
+    expect(entries.length).toBe(1);
+    expect(entries[0]).toMatchObject({
+      mode: "classic",
+      date: LAUNCH_DATE,
+      tier: 4,
+      timeMs: 20_000,
+      parMs: 60_000,
+    });
+  });
+
+  it("scores the tier against the ratio to par, not the seconds saved", () => {
+    const friday = "2026-11-20"; // a Friday: 11x11, 4:00 par
+    const f = openDate(`#/${friday}`);
+    f.app.start();
+    solveClassic(f.boardRoot, friday, 120_000);
+
+    const entries = readAquarium();
+    expect(entries.length).toBe(1);
+    expect(entries[0].parMs).toBe(240_000);
+    // 2:00 on an 11x11 earns the same tier as 0:30 on a 7x7, and far more
+    // absolute seconds saved earns nothing extra.
+    expect(entries[0].tier).toBe(tierFor(30_000, 60_000));
+    expect(entries[0].tier).toBe(4);
+  });
+
+  it("adds no second fish when a solved board is cleared and replayed faster", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    solveClassic(f.boardRoot, LAUNCH_DATE, 70_000); // over par: the common fish
+    f.app.clear();
+    solveClassic(f.boardRoot, LAUNCH_DATE, 5_000); // a fast replay earns nothing new
+
+    const entries = readAquarium();
+    expect(entries.length).toBe(1);
+    // The first solve's tier and time are kept, not the faster replay's.
+    expect(entries[0]).toMatchObject({ tier: 1, timeMs: 70_000, parMs: 60_000 });
+    expect(readBoard(LAUNCH_DATE)!.solvedMs).toBe(70_000);
+  });
+
+  it("keeps the fish when the board that earned it is cleared", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    solveClassic(f.boardRoot, LAUNCH_DATE, 20_000);
+    f.app.clear();
+
+    expect(readBoard(LAUNCH_DATE)!.solved).toBe(false);
+    expect(readAquarium().length).toBe(1);
+  });
+
+  it("gains two fish when the same date is solved in both modes", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    f.app.start();
+    solveClassic(f.boardRoot, date, 30_000);
+    f.app.switchMode("deep");
+    solveDeep(f.deepRoot, date, 200_000);
+
+    const entries = readAquarium();
+    expect(entries.length).toBe(2);
+    expect(entries.map((e) => e.mode).sort()).toEqual(["classic", "deep"]);
+    expect(entries.find((e) => e.mode === "deep")).toMatchObject({ date, parMs: 360_000 });
+  });
+
+  it("backfills a legacy solved board as one common fish with no time", () => {
+    // A board saved before solve times existed: solved, but with no time recorded.
+    window.localStorage.clear();
+    writeBoard(LAUNCH_DATE, {
+      size: puzzleSize(LAUNCH_DATE),
+      cells: classicCells(LAUNCH_DATE),
+      solved: true,
+      solvedMs: null,
+    });
+
+    const f = openDate(`#/${LAUNCH_DATE}`, false);
+    f.app.start();
+    expect(readAquarium().length).toBe(1);
+    expect(readAquarium()[0]).toMatchObject({
+      mode: "classic",
+      date: LAUNCH_DATE,
+      tier: COMMON_TIER,
+      timeMs: null,
+      parMs: 60_000,
+    });
+
+    // Loading that date again - a reload, or navigating away and back - adds none.
+    const g = openDate(`#/${LAUNCH_DATE}`, false);
+    g.app.start();
+    expect(readAquarium().length).toBe(1);
+    g.app.switchMode("deep");
+    g.app.switchMode("classic");
+    expect(readAquarium().length).toBe(1);
+  });
+
+  it("carries the right par for a Classic date and for a Deep date", () => {
+    const classic = openDate(`#/${LAUNCH_DATE}`);
+    classic.app.start();
+    solveClassic(classic.boardRoot, LAUNCH_DATE, 20_000);
+    expect(readAquarium()[0].parMs).toBe(60_000); // 7x7 launch Monday
+
+    const deep = openDate(`#/deep/${DEEP_LAUNCH_DATE}`);
+    deep.app.start();
+    solveDeep(deep.deepRoot, DEEP_LAUNCH_DATE, 200_000);
+    const deepFish = readAquarium().find((e) => e.mode === "deep");
+    expect(deepFish).toMatchObject({ date: DEEP_LAUNCH_DATE, parMs: 360_000, tier: 3 });
+  });
+});
+
+describe("app: the tank page", () => {
+  it("opens #/tank with no board, date controls disabled and a play-today control", () => {
+    const f = openDate("#/tank");
+    f.app.start();
+
+    expect(f.tankRoot.hidden).toBe(false);
+    expect(f.boardRoot.hidden).toBe(true);
+    expect(f.deepRoot.hidden).toBe(true);
+    expect(f.prevBtn.disabled).toBe(true);
+    expect(f.nextBtn.disabled).toBe(true);
+    // No puzzle board is rendered: the tank holds fish, not cells.
+    expect(f.boardRoot.querySelectorAll("button.board-cell").length).toBe(0);
+    expect((f.tankRoot.querySelector(".tank-empty") as HTMLElement).hidden).toBe(false);
+    expect(f.tankRoot.querySelector(".tank-play")!.textContent).toBe("Play today");
+  });
+
+  it("shows the fish earned earlier swimming in the tank, when opened", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    f.app.start();
+    solveClassic(f.boardRoot, date, 30_000);
+
+    window.location.hash = "#/tank";
+    window.dispatchEvent(new Event("hashchange"));
+
+    expect(f.boardRoot.hidden).toBe(true);
+    expect(f.tankRoot.hidden).toBe(false);
+    expect(f.tankRoot.querySelectorAll("button.tank-fish").length).toBe(1);
+    expect(f.tankRoot.textContent).toContain("Classic 1");
+    expect((f.tankRoot.querySelector(".tank-empty") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("returns to today's puzzle from the tank page with saved progress intact", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    f.app.start();
+    setFish(f.boardRoot, 0);
+    const saved = readBoard(date)!;
+
+    window.location.hash = "#/tank";
+    window.dispatchEvent(new Event("hashchange"));
+    expect(f.tankRoot.hidden).toBe(false);
+
+    f.tankRoot.querySelector<HTMLButtonElement>(".tank-play")!.click();
+    expect(f.app.currentDate()).toBe(today());
+    expect(f.boardRoot.hidden).toBe(false);
+    expect(f.headerRoot.hidden).toBe(false);
+    expect(readBoard(date)).toEqual(saved);
+    const cells = Array.from(f.boardRoot.querySelectorAll<HTMLButtonElement>("button.board-cell"));
+    expect(cells[0].dataset.state).toBe("fish");
+  });
+
+  it("never writes a board record while the tank page is open", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    f.app.start();
+    setFish(f.boardRoot, 0);
+    vi.advanceTimersByTime(10_000);
+    const saved = readBoard(date)!;
+
+    window.location.hash = "#/tank";
+    window.dispatchEvent(new Event("hashchange"));
+    // Time spent reading the tank does not accrue, and nothing is written.
+    vi.advanceTimersByTime(60_000);
+    expect(readBoard(date)).toEqual(saved);
+    expect(readAquarium()).toEqual([]);
+
+    // The clear button has no board to clear on this page.
+    f.app.clear();
+    expect(readBoard(date)).toEqual(saved);
+  });
+
+  it("opens the tank page from the tank control, leaving the saved board alone", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    f.app.start();
+    setFish(f.boardRoot, 0);
+    const saved = readBoard(date)!;
+
+    f.tankBtn.click();
+    expect(window.location.hash).toBe("#/tank");
+    expect(f.tankRoot.hidden).toBe(false);
+    expect(f.boardRoot.hidden).toBe(true);
+    expect(f.headerRoot.hidden).toBe(true);
+    expect(readBoard(date)).toEqual(saved);
+  });
+
+  it("disables the tank control while the tank page is open and re-enables it on a puzzle", () => {
+    const f = openDate("#/tank");
+    f.app.start();
+    expect(f.tankBtn.disabled).toBe(true);
+    // A control for the page the player is already on does nothing.
+    f.tankBtn.click();
+    expect(f.tankRoot.hidden).toBe(false);
+
+    f.tankRoot.querySelector<HTMLButtonElement>(".tank-play")!.click();
+    expect(f.tankBtn.disabled).toBe(false);
+    f.tankBtn.click();
+    expect(f.tankRoot.hidden).toBe(false);
+    expect(f.boardRoot.hidden).toBe(true);
+  });
+
+  it("closes the win screen and opens the aquarium when its fish is tapped", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    f.app.start();
+    solveClassic(f.boardRoot, date, 30_000);
+
+    const earned = f.winOverlay.querySelector<HTMLButtonElement>(".win-earned")!;
+    expect(earned.hidden).toBe(false);
+    expect(earned.textContent).toMatch(/^\+ \S+ \w+$/);
+
+    earned.click();
+    expect(f.winOverlay.classList.contains("win-hidden")).toBe(true);
+    expect(window.location.hash).toBe("#/tank");
+    expect(f.tankRoot.hidden).toBe(false);
+    // The fish just earned is in the collection, and it is still the only one.
+    expect(f.tankRoot.querySelectorAll("button.tank-fish").length).toBe(1);
+    expect(readAquarium().length).toBe(1);
+  });
+
+  it("keeps the aquarium reachable from a Deep Water date", () => {
+    const date = today();
+    const f = openDate(`#/deep/${date}`);
+    f.app.start();
+    expect(f.app.currentMode()).toBe("deep");
+
+    f.tankBtn.click();
+    expect(f.tankRoot.hidden).toBe(false);
+    expect(f.deepRoot.hidden).toBe(true);
+    // Leaving the tank page keeps the mode the player was in.
+    f.tankRoot.querySelector<HTMLButtonElement>(".tank-play")!.click();
+    expect(f.app.currentMode()).toBe("deep");
+    expect(f.app.currentDate()).toBe(date);
+  });
+
+  /** Three Classic fish, earned loose, with different rarity and speed. */
+  function seedTank(): void {
+    writeAquarium([
+      { mode: "classic", date: "2026-11-22", tier: 1, timeMs: 170_000, parMs: 180_000 },
+      { mode: "classic", date: "2026-11-21", tier: 4, timeMs: 40_000, parMs: 120_000 },
+      { mode: "classic", date: "2026-11-20", tier: 2, timeMs: 90_000, parMs: 90_000 },
+    ]);
+  }
+
+  /** The fish on the tank page, in the order they sit. */
+  function seated(f: { tankRoot: HTMLElement }): string[] {
+    return Array.from(f.tankRoot.querySelectorAll("button.tank-fish")).map(
+      (el) => (el as HTMLElement).dataset.date as string,
+    );
+  }
+
+  it("swims the fish into an arrangement when its control is tapped", () => {
+    const f = openDate("#/tank");
+    seedTank();
+    f.app.start();
+    expect(seated(f)).toEqual(["2026-11-22", "2026-11-21", "2026-11-20"]);
+
+    f.tankRoot.querySelector<HTMLButtonElement>("button.tank-order-btn[data-order='rarity']")!.click();
+    expect(seated(f)).toEqual(["2026-11-21", "2026-11-20", "2026-11-22"]);
+    expect(readTankOrder()).toBe("rarity");
+  });
+
+  it("opens the tank in the arrangement the player left it in", () => {
+    const f = openDate("#/tank");
+    seedTank();
+    writeTankOrder("rarity");
+    f.app.start();
+    expect(seated(f)).toEqual(["2026-11-21", "2026-11-20", "2026-11-22"]);
+    expect(
+      f.tankRoot.querySelector("button.tank-order-btn[data-order='rarity']")!.getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("keeps the remembered arrangement across a revisit of the tank page", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    seedTank();
+    f.app.start();
+
+    f.tankBtn.click();
+    f.tankRoot.querySelector<HTMLButtonElement>("button.tank-order-btn[data-order='date']")!.click();
+    expect(seated(f)).toEqual(["2026-11-22", "2026-11-21", "2026-11-20"]);
+    expect(readTankOrder()).toBe("date");
+
+    // Back to a puzzle, then into the aquarium again: still arranged by date.
+    f.tankRoot.querySelector<HTMLButtonElement>(".tank-play")!.click();
+    f.tankBtn.click();
+    expect(seated(f)).toEqual(["2026-11-22", "2026-11-21", "2026-11-20"]);
+  });
+
+  it("rearranging the fish writes no board and adds no fish", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    f.app.start();
+    setFish(f.boardRoot, 0);
+    const saved = readBoard(date)!;
+
+    f.tankBtn.click();
+    const aquarium = readAquarium();
+    f.tankRoot.querySelector<HTMLButtonElement>("button.tank-order-btn[data-order='rarity']")!.click();
+    vi.advanceTimersByTime(60_000);
+    expect(readBoard(date)).toEqual(saved);
+    expect(readAquarium()).toEqual(aquarium);
+    expect(readTankOrder()).toBe("rarity");
+  });
+
+  it("keeps the arrangement controls inside the tank page", () => {
+    const f = openDate(`#/${today()}`);
+    f.app.start();
+    expect(f.tankRoot.hidden).toBe(true);
+    const controls = f.tankRoot.querySelectorAll("button.tank-order-btn");
+    expect(controls.length).toBe(3);
+    // Every arrangement control belongs to the tank page, so while a puzzle is
+    // on screen the whole page is hidden and none of them is reachable.
+    for (const btn of Array.from(controls)) expect(btn.closest("#tank")).toBe(f.tankRoot);
   });
 });

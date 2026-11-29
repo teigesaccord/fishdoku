@@ -1,5 +1,19 @@
 schema: spec-driven
 
+context: |
+  Fishdoku is an ad-free, fish-themed daily logic puzzle (a Nonograms x Nurikabe
+  hybrid). ASCII art only, no image pipeline, no backend, no accounts, no network
+  calls; all state lives in localStorage.
+  Tech stack: TypeScript + Vite, plain DOM (no UI framework), Vitest.
+  Layout: src/core/ is pure logic with no DOM access; src/ui/ renders and takes
+  input; src/app.ts wires them together behind a ModeAdapter.
+  Two modes: Classic (N x N, N from 7 to 11) and Deep Water (2 stacked 8 x 8 layers).
+  Hosting: GitHub Pages, published by the GitHub Actions workflow in .github/workflows/
+  and served at teige.dev/fishdoku/. Not on Railway or any other host.
+  Determinism is a long-lived compatibility contract: the v1 and deep-v1 generator
+  output, and LAUNCH_DATE and DEEP_LAUNCH_DATE, are frozen. Improvements go in a
+  new generator version with a later `from` date, never by editing an old one.
+
 # Project context (optional)
 # This is shown to AI when creating artifacts.
 # Add your tech stack, conventions, style guides, domain knowledge, etc.

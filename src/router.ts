@@ -2,7 +2,8 @@
  * Hash routing for Fishdoku.
  *
  * The current date lives in the URL hash, e.g. `/#/2026-11-16` for Classic or
- * `/#/deep/2026-12-04` for Deep Water. Hash routing
+ * `/#/deep/2026-12-04` for Deep Water. The aquarium has one non-date route,
+ * `#/tank`, which is matched before any date parsing. Hash routing
  * needs no server rewrite rules, so any static host works. Out-of-range hashes
  * (invalid, future or pre-launch) are redirected to today with `replaceState`,
  * which updates the address bar without adding a history entry. Real navigation
@@ -18,8 +19,19 @@ const HASH_DATE_RE = /^#\/(.+)$/;
 /** Matches a Deep Water hash, `#/deep` or `#/deep/<date>`, capturing the date part. */
 const HASH_DEEP_RE = /^#\/deep(?:\/(.*))?$/;
 
-/** A parsed route: which mode, and the raw (unvalidated) date or null. */
+/** The aquarium page hash. Matched before date parsing so `tank` is never read as a date. */
+const HASH_TANK_RE = /^#\/tank\/?$/;
+
+/** The hash that opens the tank page, written without a leading `#` for pushState. */
+export const TANK_HASH = "#/tank";
+
+/** Which page the URL asks for: a puzzle board, or the aquarium. */
+export type View = "puzzle" | "tank";
+
+/** A parsed route: which view, which mode, and the raw (unvalidated) date or null. */
 export interface Route {
+  /** The page to show; the tank page is the only non-puzzle route. */
+  readonly view: View;
   readonly mode: Mode;
   readonly date: string | null;
 }
@@ -41,13 +53,15 @@ export function parseHash(hash: string): string | null {
 }
 
 /**
- * Parse a location hash into a mode and raw date. `#/deep/<date>` and `#/deep`
- * are Deep Water; everything else is Classic, exactly as before Deep existed.
+ * Parse a location hash into a view, mode and raw date. `#/tank` is the aquarium
+ * page and is matched first, so it is never mistaken for a malformed date. `#/deep/<date>`
+ * and `#/deep` are Deep Water; everything else is Classic, exactly as before Deep existed.
  */
 export function parseRoute(hash: string): Route {
+  if (HASH_TANK_RE.test(hash)) return { view: "tank", mode: "classic", date: null };
   const deep = HASH_DEEP_RE.exec(hash);
-  if (deep) return { mode: "deep", date: deep[1] ? decode(deep[1]) : null };
-  return { mode: "classic", date: parseHash(hash) };
+  if (deep) return { view: "puzzle", mode: "deep", date: deep[1] ? decode(deep[1]) : null };
+  return { view: "puzzle", mode: "classic", date: parseHash(hash) };
 }
 
 /** The relative hash for a mode and date: `#/<date>` or `#/deep/<date>`. */
@@ -55,10 +69,15 @@ export function hashFor(mode: Mode, date: string): string {
   return mode === "deep" ? `#/deep/${date}` : `#/${date}`;
 }
 
-/** The mode and playable date for the live hash (out-of-range dates resolve to today). */
-export function currentRoute(): { mode: Mode; date: string } {
+/** The view, mode and playable date for the live hash (out-of-range dates resolve to today). */
+export function currentRoute(): { view: View; mode: Mode; date: string } {
   const route = parseRoute(window.location.hash);
-  return { mode: route.mode, date: clampDateFor(route.mode, route.date) };
+  return { view: route.view, mode: route.mode, date: clampDateFor(route.mode, route.date) };
+}
+
+/** The page the live hash asks for: the aquarium, or a puzzle board. */
+export function currentView(): View {
+  return parseRoute(window.location.hash).view;
 }
 
 /** The playable date for the live hash: invalid, future and pre-launch resolve to today. */
@@ -87,6 +106,8 @@ function replaceHash(hash: string): void {
  */
 export function redirectToAvailable(): string {
   const route = parseRoute(window.location.hash);
+  // The tank page is a page, not a malformed date: `#/tank` is never rewritten.
+  if (route.view === "tank") return currentDate();
   if (route.date !== null || route.mode === "deep") {
     const safe = clampDateFor(route.mode, route.date);
     if (safe !== route.date) replaceHash(hashFor(route.mode, safe));
@@ -97,10 +118,8 @@ export function redirectToAvailable(): string {
 // URLs are written relative to the page (`#/date`, never `/#/date`) so the app
 // keeps working when it is served from a subpath such as teige.dev/fishdoku/.
 
-/** Navigate to a date in a mode (Classic by default), adding a history entry. */
-export function navigateTo(date: string, mode: Mode = "classic"): void {
-  const safe = clampDateFor(mode, date);
-  const hash = hashFor(mode, safe);
+/** Add a history entry for a hash, with the fallback `navigateTo` and `goTank` share. */
+function pushHash(hash: string): void {
   try {
     window.history.pushState({}, "", hash);
   } catch {
@@ -111,4 +130,18 @@ export function navigateTo(date: string, mode: Mode = "classic"): void {
       /* no-op */
     }
   }
+}
+
+/** Navigate to a date in a mode (Classic by default), adding a history entry. */
+export function navigateTo(date: string, mode: Mode = "classic"): void {
+  pushHash(hashFor(mode, clampDateFor(mode, date)));
+}
+
+/**
+ * Open the aquarium page, adding a history entry so the browser's back button
+ * returns to the puzzle that was on screen. `pushState` is silent, so the caller
+ * renders the tank itself rather than waiting for a `hashchange`.
+ */
+export function goTank(): void {
+  pushHash(TANK_HASH);
 }

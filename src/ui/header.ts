@@ -1,6 +1,6 @@
 /**
- * Header view: ASCII title, a Classic / Deep mode switch, puzzle number + date,
- * a running timer, a solved
+ * Header view: ASCII title, a Classic / Deep mode switch, puzzle number + date +
+ * weekday + par, a running timer, a solved
  * badge (tappable to reopen the win/share screen), and wired
  * prev/next buttons disabled at the available bounds. Navigation itself lives in
  * main (via the router); this module only reports tap events so it stays small
@@ -8,6 +8,7 @@
  */
 
 import { formatTime } from "../share";
+import { weekdayName } from "../core/daily";
 
 /** Decorative ASCII fish used as the app title. */
 const TITLE_ART = "<<<[~fish~]>>>";
@@ -25,6 +26,8 @@ export interface HeaderModel {
   readonly canNext: boolean;
   /** Which daily puzzle is shown; Classic when omitted. */
   readonly mode?: "classic" | "deep";
+  /** That puzzle's par time in ms, from the scoring table. */
+  readonly parMs: number;
 }
 
 export interface HeaderControls {
@@ -94,7 +97,13 @@ export function initHeader(root: HTMLElement, controls: HeaderControls): HeaderV
   const view: HeaderView = {
     render(model: HeaderModel) {
       const deep = model.mode === "deep";
-      sub.textContent = `${deep ? "Deep" : "Puzzle"} #${model.number} · ${model.date}`;
+      // The weekday is derived from the viewed date, never from the player's today,
+      // so browsing to an earlier date always names the right day.
+      sub.textContent =
+        `${deep ? "Deep" : "Puzzle"} #${model.number} · ${model.date} · ${weekdayName(model.date)}` +
+        // Par rides along with the label, so it is written once per load and never
+        // on a timer tick.
+        ` · par ${formatTime(model.parMs)}`;
       for (const btn of modeButtons) {
         btn.setAttribute("aria-pressed", String(btn.dataset.mode === (model.mode ?? "classic")));
       }

@@ -39,7 +39,7 @@
 ## 7. Release
 
 - [x] 7.1 Measure generation time for an 8 x 8 tank on a real mid-range phone (or Chrome DevTools 4x CPU throttling) and verify it is under 1000 ms; if not, apply the caching or Web Worker mitigation from design.md and measure again
-- [ ] 7.2 Set `DEEP_LAUNCH_DATE` to the release date, run the full test suite (`npx vitest run`) and a production build (`npm run build`), and verify both succeed and `openspec validate deep-water-mode --strict` passes
+- [x] 7.2 Set `DEEP_LAUNCH_DATE` to the release date, run the full test suite (`npx vitest run`) and a production build (`npm run build`), and verify both succeed and `openspec validate deep-water-mode --strict` passes
 
 ## 8. Revision: scale back to two layers (after playtesting)
 

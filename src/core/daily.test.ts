@@ -2,10 +2,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   LAUNCH_DATE,
   WEEKDAY_SIZE,
+  WEEKDAY_NAMES,
   VERSION_TABLE,
   today,
   parseDate,
   weekdayOf,
+  weekdayName,
   puzzleSize,
   daysSinceLaunch,
   puzzleNumber,
@@ -95,6 +97,94 @@ describe("core/daily: weekday and size", () => {
       expect(size).toBeGreaterThanOrEqual(7);
       expect(size).toBeLessThanOrEqual(11);
     }
+  });
+});
+
+describe("core/daily: weekday names", () => {
+  // One date per weekday, keyed by `weekdayOf` (0 = Sunday). 2026-11-16 is a Monday.
+  const dateByWeekday: Record<number, string> = {
+    0: "2026-11-15", // Sun
+    1: "2026-11-16", // Mon
+    2: "2026-11-17", // Tue
+    3: "2026-11-18", // Wed
+    4: "2026-11-19", // Thu
+    5: "2026-11-20", // Fri
+    6: "2026-11-21", // Sat
+  };
+  const nameByWeekday: Record<number, string> = {
+    0: "Sunday",
+    1: "Monday",
+    2: "Tuesday",
+    3: "Wednesday",
+    4: "Thursday",
+    5: "Friday",
+    6: "Saturday",
+  };
+
+  it("names all seven weekdays", () => {
+    for (let w = 0; w < 7; w++) {
+      expect(weekdayName(dateByWeekday[w])).toBe(nameByWeekday[w]);
+    }
+    expect(WEEKDAY_NAMES).toEqual([
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+    ]);
+  });
+
+  it("agrees with weekdayOf for the same date", () => {
+    for (const date of [...Object.values(dateByWeekday), "2026-12-31", "2027-01-01", "2026-02-28"]) {
+      expect(weekdayName(date)).toBe(WEEKDAY_NAMES[weekdayOf(date)]);
+    }
+  });
+
+  it("rejects invalid dates the same way weekdayOf does", () => {
+    for (const bad of ["not-a-date", "2026-02-30", "2026-1-5", "2026-13-01", ""]) {
+      expect(() => weekdayName(bad)).toThrow(/invalid date/);
+      expect(() => weekdayOf(bad)).toThrow(/invalid date/);
+    }
+  });
+});
+
+describe("core/daily: every day of the week has a puzzle", () => {
+  // One date per weekday, keyed by `weekdayOf` (0 = Sunday).
+  const dateByWeekday: Record<number, string> = {
+    0: "2026-11-22", // Sun
+    1: "2026-11-16", // Mon
+    2: "2026-11-17", // Tue
+    3: "2026-11-18", // Wed
+    4: "2026-11-19", // Thu
+    5: "2026-11-20", // Fri
+    6: "2026-11-21", // Sat
+  };
+
+  it("sizes each weekday's puzzle straight from WEEKDAY_SIZE", () => {
+    for (let w = 0; w < 7; w++) {
+      expect(puzzleSize(dateByWeekday[w])).toBe(WEEKDAY_SIZE[w]);
+    }
+  });
+
+  it("gives Saturday and Sunday a playable puzzle with its own number", () => {
+    for (const date of ["2026-11-21", "2026-11-22"]) {
+      expect(puzzleSize(date)).toBeGreaterThanOrEqual(7);
+      expect(puzzleNumber(date)).toBeGreaterThan(0);
+      expect(isPlayable("classic", date)).toBe(true);
+    }
+  });
+
+  it("covers a full week with consecutive playable days", () => {
+    const week = ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22"];
+    // The week runs Monday 2026-11-16 through Sunday 2026-11-22.
+    const names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    week.forEach((date, i) => {
+      expect(isPlayable("classic", date)).toBe(true);
+      expect(puzzleNumber(date)).toBe(i + 1);
+      expect(weekdayName(date)).toBe(names[i]);
+    });
   });
 });
 
@@ -239,5 +329,47 @@ describe("core/daily: Deep Water mode", () => {
     }
     expect(launchDate("classic")).toBe(LAUNCH_DATE);
     expect(launchDate("deep")).toBe(DEEP_LAUNCH_DATE);
+  });
+});
+
+describe("core/daily: pinned date mapping", () => {
+  // The daily mapping is frozen: these literals pin size, number and seed for a
+  // fixed list of dates in both modes. Par work must never move them, so this
+  // table is the guard for the whole `aquarium-collection` change.
+  const CLASSIC: ReadonlyArray<readonly [string, number, number, string]> = [
+    ["2026-11-16", 7, 1, "fishdoku:v1:2026-11-16"], // launch Monday
+    ["2026-11-17", 8, 2, "fishdoku:v1:2026-11-17"],
+    ["2026-11-18", 9, 3, "fishdoku:v1:2026-11-18"],
+    ["2026-11-19", 10, 4, "fishdoku:v1:2026-11-19"],
+    ["2026-11-20", 11, 5, "fishdoku:v1:2026-11-20"], // Friday peak
+    ["2026-11-21", 9, 6, "fishdoku:v1:2026-11-21"], // Saturday
+    ["2026-11-22", 8, 7, "fishdoku:v1:2026-11-22"], // Sunday
+    ["2026-12-25", 11, 40, "fishdoku:v1:2026-12-25"],
+    ["2027-03-14", 8, 119, "fishdoku:v1:2027-03-14"],
+  ];
+
+  const DEEP: ReadonlyArray<readonly [string, number, number, string]> = [
+    ["2026-11-23", 8, 1, "fishdoku:deep-v1:2026-11-23"], // Deep launch
+    ["2026-12-01", 8, 9, "fishdoku:deep-v1:2026-12-01"],
+    ["2026-12-25", 8, 33, "fishdoku:deep-v1:2026-12-25"],
+    ["2027-03-14", 8, 112, "fishdoku:deep-v1:2027-03-14"],
+  ];
+
+  it("pins size, number and seed for classic dates", () => {
+    for (const [date, size, number, seed] of CLASSIC) {
+      expect(sizeFor("classic", date), `size for ${date}`).toBe(size);
+      expect(numberFor("classic", date), `number for ${date}`).toBe(number);
+      expect(seedFor("classic", date), `seed for ${date}`).toBe(seed);
+      expect(versionFor("classic", date)).toBe("v1");
+    }
+  });
+
+  it("pins size, number and seed for deep dates", () => {
+    for (const [date, size, number, seed] of DEEP) {
+      expect(sizeFor("deep", date), `size for ${date}`).toBe(size);
+      expect(numberFor("deep", date), `number for ${date}`).toBe(number);
+      expect(seedFor("deep", date), `seed for ${date}`).toBe(seed);
+      expect(versionFor("deep", date)).toBe("deep-v1");
+    }
   });
 });

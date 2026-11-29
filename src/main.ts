@@ -24,8 +24,10 @@ function collect() {
     prevBtn: getElement("prev-day") as HTMLButtonElement,
     nextBtn: getElement("next-day") as HTMLButtonElement,
     clearBtn: getElement("clear-btn") as HTMLButtonElement,
+    tankBtn: getElement("tank-btn") as HTMLButtonElement,
     winOverlay: getElement("win-overlay"),
     deepRoot: getElement("deep-board"),
+    tankRoot: getElement("tank"),
   };
 }
 

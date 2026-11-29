@@ -62,6 +62,19 @@ export function weekdayOf(dateString: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
+/** Weekday names indexed the same way as `weekdayOf` (0 = Sunday). */
+export const WEEKDAY_NAMES: ReadonlyArray<string> = [
+  "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+];
+
+/**
+ * Full English weekday name for a `YYYY-MM-DD` string. Shares `weekdayOf`'s
+ * validation, so an invalid date throws rather than returning undefined.
+ */
+export function weekdayName(dateString: string): string {
+  return WEEKDAY_NAMES[weekdayOf(dateString)];
+}
+
 /**
  * Puzzle size for a weekday. Difficulty ramps from the easy launch day (Monday)
  * to a Friday peak and eases back into the weekend. Kept local here so it is
