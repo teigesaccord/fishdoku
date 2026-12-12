@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { CellState } from "../puzzle";
 import type { DeepPuzzle } from "./puzzle";
 import { LAYERS, deepIdx, tankCellCount } from "./puzzle";
-import { deepConflicts, isDeepSolved } from "./rules";
+import { deepConflicts, deepRuledOutBy, isDeepSolved } from "./rules";
 
 const N = 8;
 
@@ -106,5 +106,33 @@ describe("deep rules: solved detection", () => {
 
   it("rejects a board of the wrong length", () => {
     expect(isDeepSolved(columnTank(), { size: N, cells: [] })).toBe(false);
+  });
+});
+
+describe("deep rules: automatic rule-out", () => {
+  it("marks the pillar and its + shadow in the other layer, not its diagonals", () => {
+    const tank = columnTank();
+    const got = deepRuledOutBy(tank, boardWith([[0, 4, 4]]));
+    for (const [r, c] of [[4, 4], [3, 4], [5, 4], [4, 3], [4, 5]]) {
+      expect(got.has(deepIdx(1, r, c, N))).toBe(true);
+    }
+    for (const [r, c] of [[5, 5], [3, 3], [3, 5], [5, 3], [4, 6], [2, 4]]) {
+      expect(got.has(deepIdx(1, r, c, N))).toBe(false);
+    }
+    // The deep layer only gets the five cells; the surface gets the classic rule.
+    const deep = [...got].filter((i) => i >= N * N);
+    expect(deep.length).toBe(5);
+    expect(got.has(deepIdx(0, 4, 0, N))).toBe(true); // same row
+    expect(got.has(deepIdx(0, 0, 4, N))).toBe(true); // same column (and pond)
+    expect(got.has(deepIdx(0, 5, 5, N))).toBe(true); // diagonal neighbour
+    expect(got.has(deepIdx(0, 4, 4, N))).toBe(false); // the fish itself
+  });
+
+  it("works the same from the deep layer up, and skips hand marks", () => {
+    const tank = columnTank();
+    const got = deepRuledOutBy(tank, boardWith([[1, 2, 2]], N, [[0, 1, 2]]));
+    expect(got.has(deepIdx(0, 2, 2, N))).toBe(true);
+    expect(got.has(deepIdx(0, 1, 2, N))).toBe(false); // ruled out by hand
+    expect(got.has(deepIdx(0, 3, 3, N))).toBe(false);
   });
 });

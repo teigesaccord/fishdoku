@@ -37,6 +37,8 @@ const CELL_MINI = (n: number) => `min((100vw - 36px) / ${2 * n}, 22px)`;
 export interface DeepBoardRenderOptions {
   /** Stable seed for fish glyph direction. */
   readonly directionSeed?: string;
+  /** Mlee Mode's automatic marks as flat tank indices; empty or omitted when off. */
+  readonly autoMarks?: ReadonlySet<number>;
 }
 
 /** Whether the wide (side-by-side) layout applies; jsdom/no matchMedia counts as wide. */
@@ -143,10 +145,15 @@ export class DeepBoardView {
     const conflicts = deepConflicts(this.tank, board);
     const perLayer: Set<number>[] = Array.from({ length: LAYERS }, () => new Set<number>());
     for (const i of conflicts) perLayer[Math.floor(i / area)].add(i % area);
+    // Automatic marks are split the same way; a layer drawn as a mini-map uses
+    // the same controller, so the marks show there too.
+    const autoPerLayer: Set<number>[] = Array.from({ length: LAYERS }, () => new Set<number>());
+    for (const i of options.autoMarks ?? []) autoPerLayer[Math.floor(i / area)].add(i % area);
     for (let L = 0; L < LAYERS; L++) {
       this.controllers[L].render(layerBoard(board, L), {
         directionSeed: options.directionSeed ? `${options.directionSeed}:${L}` : undefined,
         conflictSet: perLayer[L],
+        autoMarks: autoPerLayer[L],
       });
     }
   }

@@ -26,7 +26,7 @@ function para(...parts: (string | Node)[]): HTMLParagraphElement {
 }
 
 /** A small cell-styled chip showing a board glyph inline in the text. */
-function glyph(text: string, kind: "fish" | "ruled" | "conflict"): HTMLElement {
+function glyph(text: string, kind: "fish" | "ruled" | "conflict" | "auto"): HTMLElement {
   const span = document.createElement("span");
   span.className = `help-glyph help-glyph-${kind}`;
   span.textContent = text;
@@ -141,6 +141,29 @@ function speciesTable(): HTMLElement {
   return fig;
 }
 
+/** The Mlee Mode section: what it does, what it applies to and what it costs. */
+function mleeSection(): HTMLElement {
+  const section = document.createElement("section");
+  section.className = "help-mlee";
+  section.append(
+    heading("Mlee Mode"),
+    para(
+      "Stuck? Tap ",
+      strong("Mlee"),
+      " to make a puzzle easier. It hides the timer and par, and crosses off ",
+      glyph("·x·", "auto"),
+      " every cell that can't hold a fish because of a fish you've already placed.",
+    ),
+    para(
+      "It applies to one puzzle in one mode: the same day's other mode, and every other day, start with it off.",
+    ),
+    para(
+      "Turning it on before you've solved a puzzle costs that puzzle's fish: it won't earn one, and Mlee stays on until it's solved. Once a puzzle is solved, you can switch Mlee on and off freely for replays.",
+    ),
+  );
+  return section;
+}
+
 /** Wire the help button and overlay element; returns its controls. */
 export function initHelp(overlay: HTMLElement, openBtn: HTMLButtonElement): HelpView {
   const box = document.createElement("div");
@@ -191,6 +214,7 @@ export function initHelp(overlay: HTMLElement, openBtn: HTMLButtonElement): Help
     speciesTable(),
     para("Your fish live on the tank page. Open it to see the whole collection, and tap a fish to see the puzzle it came from."),
     para("Your fish swim around in the tank. Tap ", strong("Rarity"), " or ", strong("Date"), " to make them swim into that order, or ", strong("Free swim"), " to let them loose again — the tank opens the way you left it."),
+    mleeSection(),
     closeBtn,
   );
   overlay.appendChild(box);

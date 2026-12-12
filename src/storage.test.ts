@@ -65,6 +65,29 @@ describe("storage: key and round-trip", () => {
     expect(readBoard(ISO)).toMatchObject({ elapsedMs: 0, solvedMs: null });
   });
 
+  it("reads a board saved before Mlee Mode with forfeit and assist off", () => {
+    window.localStorage.setItem(
+      storageKey(ISO),
+      JSON.stringify({ cells: "0".repeat(49), solved: true, elapsedMs: 5_000, solvedMs: 5_000 }),
+    );
+    expect(readBoard(ISO)).toMatchObject({ forfeit: false, assist: false });
+    // A value that is not a boolean is treated as missing.
+    window.localStorage.setItem(
+      storageKey(ISO),
+      JSON.stringify({ cells: "0".repeat(49), solved: false, forfeit: "yes", assist: 1 }),
+    );
+    expect(readBoard(ISO)).toMatchObject({ forfeit: false, assist: false });
+  });
+
+  it("round-trips the Mlee fields in both modes", () => {
+    writeBoard(ISO, { size: 7, cells: board(7, []), solved: false, forfeit: true, assist: true });
+    expect(readBoard(ISO)).toMatchObject({ forfeit: true, assist: true });
+    writeBoard(ISO, { size: 7, cells: board(7, []), solved: true, forfeit: true, assist: false });
+    expect(readBoard(ISO)).toMatchObject({ forfeit: true, assist: false });
+    writeBoard(ISO, { size: 8, cells: new Array(128).fill(CellState.EMPTY), solved: false, forfeit: false, assist: true }, "deep");
+    expect(readBoard(ISO, "deep")).toMatchObject({ forfeit: false, assist: true });
+  });
+
   it("returns null for a date with no stored board", () => {
     expect(readBoard("2026-11-17")).toBeNull();
   });

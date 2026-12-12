@@ -75,3 +75,40 @@ describe("share: Deep Water shareText", () => {
     expect(text).not.toMatch(/><>|<></);
   });
 });
+
+describe("share: Mlee Mode", () => {
+  it("says a Classic Mlee puzzle was solved in Mlee Mode, with no time, par or species", () => {
+    const text = shareText({
+      number: 7,
+      date: "2026-11-22",
+      size: 9,
+      solvedMs: 154_000,
+      parMs: 180_000,
+      species: "goldfish",
+      baseUrl: "https://teige.dev/fishdoku/",
+      mlee: true,
+    });
+    expect(text).toBe("Fishdoku #7 🐟 9×9\nsolved in Mlee Mode\nhttps://teige.dev/fishdoku/#/2026-11-22");
+  });
+
+  it("names a Deep Water Mlee puzzle, its size and its Deep link", () => {
+    const text = shareText({
+      mode: "deep",
+      number: 3,
+      date: "2026-11-25",
+      size: 8,
+      solvedMs: 330_000,
+      parMs: 360_000,
+      species: "lionfish",
+      baseUrl: "https://teige.dev/fishdoku/",
+      mlee: true,
+    });
+    expect(text).toContain("Fishdoku Deep #3");
+    expect(text).toContain("2×8×8");
+    expect(text).toContain("solved in Mlee Mode");
+    expect(text.split("\n").at(-1)).toBe("https://teige.dev/fishdoku/#/deep/2026-11-25");
+    expect(text).not.toContain("5:30");
+    expect(text).not.toContain("par");
+    expect(text).not.toContain("lionfish");
+  });
+});

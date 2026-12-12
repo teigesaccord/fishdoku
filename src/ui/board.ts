@@ -34,7 +34,17 @@ export interface RenderOptions {
    * conflicts that involve other grids. Omitted for Classic.
    */
   readonly conflictSet?: ReadonlySet<number>;
+  /**
+   * Mlee Mode's automatic marks: empty cells (local to this grid) that a fish
+   * rules out. Drawn crossed off with their own `cell--auto` class, dimmer than
+   * a hand-placed mark; the cell's state stays empty, so the tap cycle and the
+   * saved board are unchanged. Omitted (or empty) when Mlee is off.
+   */
+  readonly autoMarks?: ReadonlySet<number>;
 }
+
+/** Glyph for an automatic (Mlee) mark: a lighter cross than the player's own "x". */
+export const AUTO_MARK = "·x·";
 
 export interface BoardControllerLike {
   render(board: Board, options?: RenderOptions): void;
@@ -202,13 +212,19 @@ export class BoardController {
   render(board: Board, options: RenderOptions = {}): void {
     const puzzle = this.puzzle ?? { size: board.size, ponds: new Array(board.size * board.size).fill(0) };
     const conflictSet = options.conflictSet ?? conflicts(puzzle, board);
+    const autoMarks = options.autoMarks;
 
     for (let i = 0; i < this.cells.length && i < board.cells.length; i++) {
       const el = this.cells[i];
       const visual = this.visualFor(board.cells[i], i, conflictSet, options.directionSeed);
-      el.textContent = visual.text;
+      const auto = visual.state === "empty" && autoMarks !== undefined && autoMarks.has(i);
+      el.textContent = auto ? AUTO_MARK : visual.text;
       el.dataset.state = visual.state;
-      el.setAttribute("aria-label", this.labelFor(i, visual.state, visual.conflict, puzzle.size));
+      el.classList.toggle("cell--auto", auto);
+      el.setAttribute(
+        "aria-label",
+        this.labelFor(i, visual.state, visual.conflict, puzzle.size) + (auto ? ", crossed off by Mlee" : ""),
+      );
       if (visual.conflict) el.dataset.conflict = "conflict";
       else delete el.dataset.conflict;
     }

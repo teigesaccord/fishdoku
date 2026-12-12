@@ -937,3 +937,306 @@ describe("app: the tank page", () => {
     for (const btn of Array.from(controls)) expect(btn.closest("#tank")).toBe(f.tankRoot);
   });
 });
+
+describe("app: Mlee Mode", () => {
+  /** The header's Mlee toggle. */
+  function toggle(root: HTMLElement): HTMLButtonElement {
+    return root.querySelector<HTMLButtonElement>(".mlee-toggle")!;
+  }
+
+  /** Tap the toggle the way a press would, even when it is disabled. */
+  function tap(root: HTMLElement): void {
+    toggle(root).dispatchEvent(new Event("click"));
+  }
+
+  /** Turn Mlee on for an unsolved puzzle: tap, then confirm. */
+  function mleeOn(root: HTMLElement): void {
+    tap(root);
+    tap(root);
+  }
+
+  function autoCells(root: HTMLElement): HTMLButtonElement[] {
+    return Array.from(root.querySelectorAll<HTMLButtonElement>("button.board-cell.cell--auto"));
+  }
+
+  function timerHidden(root: HTMLElement): boolean {
+    return (root.querySelector(".fish-timer") as HTMLElement).hidden;
+  }
+
+  function sub(root: HTMLElement): string {
+    return (root.querySelector(".fish-sub") as HTMLElement).textContent ?? "";
+  }
+
+  function mockClipboard() {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    return writeText;
+  }
+
+  async function share(overlay: HTMLElement, writeText: ReturnType<typeof vi.fn>): Promise<string> {
+    const btn = overlay.querySelector<HTMLButtonElement>(".win-share")!;
+    const calls = writeText.mock.calls.length;
+    btn.click();
+    await vi.waitFor(() => expect(writeText.mock.calls.length).toBe(calls + 1));
+    return writeText.mock.calls[calls][0] as string;
+  }
+
+  it("is off by default, with the timer and par shown", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    expect(toggle(f.headerRoot).getAttribute("aria-pressed")).toBe("false");
+    expect(timerHidden(f.headerRoot)).toBe(false);
+    expect(sub(f.headerRoot)).toContain("par 1:00");
+  });
+
+  it("a single tap without confirming leaves Mlee off; a second tap turns it on and holds it", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    tap(f.headerRoot);
+    expect(toggle(f.headerRoot).textContent).toContain("No fish");
+    vi.advanceTimersByTime(3001);
+    expect(toggle(f.headerRoot).getAttribute("aria-pressed")).toBe("false");
+    expect(toggle(f.headerRoot).textContent).toBe("Mlee off");
+    expect(readBoard(LAUNCH_DATE)?.forfeit ?? false).toBe(false);
+
+    mleeOn(f.headerRoot);
+    expect(readBoard(LAUNCH_DATE)).toMatchObject({ forfeit: true, assist: true });
+    expect(toggle(f.headerRoot).getAttribute("aria-pressed")).toBe("true");
+    expect(toggle(f.headerRoot).disabled).toBe(true);
+    expect(toggle(f.headerRoot).title).not.toBe("");
+
+    // The held toggle ignores taps.
+    tap(f.headerRoot);
+    tap(f.headerRoot);
+    expect(readBoard(LAUNCH_DATE)).toMatchObject({ forfeit: true, assist: true });
+    expect(toggle(f.headerRoot).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("hides the timer and par while on, and keeps Mlee after a reload", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    mleeOn(f.headerRoot);
+    expect(timerHidden(f.headerRoot)).toBe(true);
+    expect(sub(f.headerRoot)).not.toContain("par");
+    expect(sub(f.headerRoot)).toContain(`Puzzle #1 · ${LAUNCH_DATE} · Monday`);
+
+    const g = openDate(`#/${LAUNCH_DATE}`, false);
+    g.app.start();
+    expect(toggle(g.headerRoot).getAttribute("aria-pressed")).toBe("true");
+    expect(toggle(g.headerRoot).disabled).toBe(true);
+  });
+
+  it("applies to one mode and one date only", () => {
+    const date = today();
+    const yesterday = previousDay(date);
+    const f = openDate(`#/${yesterday}`);
+    f.app.start();
+    mleeOn(f.headerRoot);
+    expect(readBoard(yesterday)).toMatchObject({ forfeit: true, assist: true });
+
+    // The next date starts with Mlee off.
+    f.nextBtn.click();
+    expect(f.app.currentDate()).toBe(date);
+    expect(toggle(f.headerRoot).getAttribute("aria-pressed")).toBe("false");
+    expect(autoCells(f.boardRoot).length).toBe(0);
+
+    // The other mode on the Mlee date is off too.
+    f.prevBtn.click();
+    f.app.switchMode("deep");
+    expect(f.app.currentDate()).toBe(yesterday);
+    expect(toggle(f.headerRoot).getAttribute("aria-pressed")).toBe("false");
+    expect(timerHidden(f.headerRoot)).toBe(false);
+    expect(readBoard(yesterday, "deep")?.forfeit ?? false).toBe(false);
+
+    // And back on the Classic date, it is still on.
+    f.app.switchMode("classic");
+    expect(toggle(f.headerRoot).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps Classic's fish when Mlee is turned on for the same date's Deep Water", () => {
+    const date = today();
+    const f = openDate(`#/${date}`);
+    f.app.start();
+    solveClassic(f.boardRoot, date, 30_000);
+    expect(readAquarium().length).toBe(1);
+    f.app.switchMode("deep");
+    mleeOn(f.headerRoot);
+    expect(readBoard(date, "deep")).toMatchObject({ forfeit: true, assist: true });
+    expect(readBoard(date)).toMatchObject({ forfeit: false, assist: false });
+    expect(readAquarium().length).toBe(1);
+  });
+
+  it("solving a Mlee puzzle adds no fish and claims no tier, even after a reload", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    mleeOn(f.headerRoot);
+    solveClassic(f.boardRoot, LAUNCH_DATE, 20_000); // would be the rarest tier
+    expect(readBoard(LAUNCH_DATE)!.solved).toBe(true);
+    expect(readAquarium()).toEqual([]);
+
+    // The win screen says Mlee, with no time, par result or fish.
+    expect(f.winOverlay.querySelector(".fish-sub")!.textContent).toContain("Mlee Mode");
+    expect((f.winOverlay.querySelector(".win-time") as HTMLElement).hidden).toBe(true);
+    expect((f.winOverlay.querySelector(".win-earned") as HTMLElement).hidden).toBe(true);
+
+    // No backfill on reload or revisit.
+    const g = openDate(`#/${LAUNCH_DATE}`, false);
+    g.app.start();
+    g.app.switchMode("deep");
+    g.app.switchMode("classic");
+    expect(readAquarium()).toEqual([]);
+  });
+
+  it("a legacy-style solved Mlee board gets no backfilled fish", () => {
+    window.localStorage.clear();
+    writeBoard(LAUNCH_DATE, {
+      size: puzzleSize(LAUNCH_DATE),
+      cells: classicCells(LAUNCH_DATE),
+      solved: true,
+      solvedMs: null,
+      forfeit: true,
+      assist: true,
+    });
+    const f = openDate(`#/${LAUNCH_DATE}`, false);
+    f.app.start();
+    expect(readAquarium()).toEqual([]);
+  });
+
+  it("clear keeps a Mlee puzzle a Mlee puzzle", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    mleeOn(f.headerRoot);
+    setFish(f.boardRoot, 0);
+    f.app.clear();
+    expect(readBoard(LAUNCH_DATE)).toMatchObject({ forfeit: true, assist: true });
+    expect(toggle(f.headerRoot).getAttribute("aria-pressed")).toBe("true");
+    expect(toggle(f.headerRoot).disabled).toBe(true);
+    solveClassic(f.boardRoot, LAUNCH_DATE, 10_000);
+    expect(readAquarium()).toEqual([]);
+  });
+
+  it("shows automatic marks only while Mlee is on, and drops them with the fish", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    setFish(f.boardRoot, 0);
+    expect(autoCells(f.boardRoot).length).toBe(0);
+    f.app.clear();
+
+    mleeOn(f.headerRoot);
+    setFish(f.boardRoot, 0);
+    const marked = autoCells(f.boardRoot);
+    expect(marked.length).toBeGreaterThan(0);
+    // Row 0 and column 0 are crossed off, but the board record holds only the fish.
+    const size = puzzleSize(LAUNCH_DATE);
+    expect(marked.includes(f.boardRoot.querySelectorAll<HTMLButtonElement>("button.board-cell")[1])).toBe(true);
+    expect(marked.includes(f.boardRoot.querySelectorAll<HTMLButtonElement>("button.board-cell")[size])).toBe(true);
+    expect(readBoard(LAUNCH_DATE)!.cells).toBe("2" + "0".repeat(size * size - 1));
+
+    // Removing the fish (fish -> empty) removes its marks.
+    f.boardRoot.querySelectorAll<HTMLButtonElement>("button.board-cell")[0].dispatchEvent(new Event("click"));
+    expect(autoCells(f.boardRoot).length).toBe(0);
+  });
+
+  it("shows automatic marks on a Deep Water tank", () => {
+    const date = today();
+    const f = openDate(`#/deep/${date}`);
+    f.app.start();
+    mleeOn(f.headerRoot);
+    setFish(f.deepRoot, 0);
+    const deepLayer = f.deepRoot.querySelectorAll<HTMLButtonElement>('.deep-layer[data-layer="1"] button.board-cell');
+    expect(deepLayer[0].classList.contains("cell--auto")).toBe(true); // the pillar
+    expect(deepLayer[9].classList.contains("cell--auto")).toBe(false); // its diagonal
+  });
+
+  it("toggles freely after a normal solve, without touching the fish or the solve", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    solveClassic(f.boardRoot, LAUNCH_DATE, 20_000);
+    const fishBefore = readAquarium();
+    expect(fishBefore).toMatchObject([{ tier: 4, timeMs: 20_000 }]);
+
+    f.app.clear();
+    tap(f.headerRoot); // one tap, no confirmation
+    expect(readBoard(LAUNCH_DATE)).toMatchObject({ forfeit: false, assist: true, solvedMs: 20_000 });
+    expect(toggle(f.headerRoot).disabled).toBe(false);
+    expect(timerHidden(f.headerRoot)).toBe(true);
+    expect(sub(f.headerRoot)).not.toContain("par");
+
+    solveClassic(f.boardRoot, LAUNCH_DATE, 5_000);
+    expect(readAquarium()).toEqual(fishBefore);
+    expect(readBoard(LAUNCH_DATE)!.solvedMs).toBe(20_000);
+
+    tap(f.headerRoot);
+    expect(readBoard(LAUNCH_DATE)).toMatchObject({ forfeit: false, assist: false });
+    expect(timerHidden(f.headerRoot)).toBe(false);
+    expect(sub(f.headerRoot)).toContain("par 1:00");
+    expect(readAquarium()).toEqual(fishBefore);
+  });
+
+  it("turns off after a Mlee solve, and the puzzle still has no fish", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    mleeOn(f.headerRoot);
+    solveClassic(f.boardRoot, LAUNCH_DATE, 20_000);
+    expect(toggle(f.headerRoot).disabled).toBe(false);
+    tap(f.headerRoot);
+    expect(readBoard(LAUNCH_DATE)).toMatchObject({ forfeit: true, assist: false });
+    expect(timerHidden(f.headerRoot)).toBe(false);
+    expect(sub(f.headerRoot)).toContain("par 1:00");
+    f.app.clear();
+    solveClassic(f.boardRoot, LAUNCH_DATE, 5_000);
+    expect(readAquarium()).toEqual([]);
+  });
+
+  it("marks a reopened Mlee solve's badge, without replaying the win", () => {
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    mleeOn(f.headerRoot);
+    solveClassic(f.boardRoot, LAUNCH_DATE, 20_000);
+
+    const g = openDate(`#/${LAUNCH_DATE}`, false);
+    g.app.start();
+    const badge = g.headerRoot.querySelector(".solved-badge") as HTMLElement;
+    expect(badge.hidden).toBe(false);
+    expect(badge.classList.contains("solved-badge--mlee")).toBe(true);
+    expect(badge.textContent).toContain("MLEE");
+    expect(g.winOverlay.classList.contains("win-hidden")).toBe(true);
+  });
+
+  it("shares a normal solve the same way whether Mlee is on or off", async () => {
+    const writeText = mockClipboard();
+    const f = openDate(`#/${LAUNCH_DATE}`);
+    f.app.start();
+    solveClassic(f.boardRoot, LAUNCH_DATE, 42_000);
+    const off = await share(f.winOverlay, writeText);
+    tap(f.headerRoot);
+    expect(readBoard(LAUNCH_DATE)!.assist).toBe(true);
+    const on = await share(f.winOverlay, writeText);
+    expect(on).toBe(off);
+    expect(on).toContain("0:42");
+  });
+
+  it("shares a Deep Water Mlee solve without time, par or species", async () => {
+    const writeText = mockClipboard();
+    const date = today();
+    const f = openDate(`#/deep/${date}`);
+    f.app.start();
+    mleeOn(f.headerRoot);
+    solveDeep(f.deepRoot, date, 100_000);
+    const text = await share(f.winOverlay, writeText);
+    expect(text).toContain(`Fishdoku Deep #${numberFor("deep", date)}`);
+    expect(text).toContain("2×8×8");
+    expect(text).toContain("solved in Mlee Mode");
+    expect(text).toContain(`#/deep/${date}`);
+    expect(text).not.toContain("1:40");
+    expect(text).not.toContain("par");
+    expect(text).not.toContain("⏱️");
+  });
+});
+
+/** The local `YYYY-MM-DD` one day before `date`. */
+function previousDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const prev = new Date(y, m - 1, d - 1);
+  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}-${String(prev.getDate()).padStart(2, "0")}`;
+}

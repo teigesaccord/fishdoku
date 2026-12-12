@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Puzzle, Board } from "./puzzle";
 import { CellState, idx } from "./puzzle";
-import { conflicts, isSolved } from "./rules";
+import { conflicts, isSolved, ruledOutBy } from "./rules";
 
 /** Build a puzzle from an explicit flat pond array. */
 function puzzleFromPonds(size: number, ponds: number[]): Puzzle {
@@ -137,5 +137,58 @@ describe("isSolved()", () => {
     const b = boardWithFish(size, cells); // exactly N fish
     expect(cells.length).toBe(size);
     expect(isSolved(p, b)).toBe(false);
+  });
+});
+
+describe("ruledOutBy()", () => {
+  /** A 7x7 puzzle where the top-left 3x3 block is pond 0 and every other cell is pond 1. */
+  function blockPuzzle(): Puzzle {
+    const size = 7;
+    const ponds = new Array<number>(size * size).fill(1);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) ponds[idx(r, c, size)] = 0;
+    return { size, ponds };
+  }
+
+  it("returns the row, column, pond and neighbours of a fish at (3,3)", () => {
+    const size = 7;
+    // Pond 0 is a 2x2 block in the far corner, so it is reached only through it.
+    const ponds = new Array<number>(size * size).fill(1);
+    for (const [r, c] of [[5, 5], [5, 6], [6, 5], [6, 6], [3, 3]]) ponds[idx(r, c, size)] = 0;
+    const p: Puzzle = { size, ponds };
+    const got = ruledOutBy(p, boardWithFish(size, [idx(3, 3, size)]));
+    const expected = new Set<number>();
+    for (let i = 0; i < size; i++) {
+      expected.add(idx(3, i, size));
+      expected.add(idx(i, 3, size));
+    }
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) expected.add(idx(3 + dr, 3 + dc, size));
+    for (const [r, c] of [[5, 5], [5, 6], [6, 5], [6, 6]]) expected.add(idx(r, c, size));
+    expected.delete(idx(3, 3, size)); // the fish itself
+    expect(got).toEqual(expected);
+  });
+
+  it("keeps a cell ruled out by two fish until both are gone", () => {
+    const size = 7;
+    const p = blockPuzzle();
+    // (0,6) and (6,0) both rule out (0,0): row 0 and column 0.
+    const shared = idx(0, 0, size);
+    const both = ruledOutBy(p, boardWithFish(size, [idx(0, 6, size), idx(6, 0, size)]));
+    expect(both.has(shared)).toBe(true);
+    expect(ruledOutBy(p, boardWithFish(size, [idx(0, 6, size)])).has(shared)).toBe(true);
+    expect(ruledOutBy(p, boardWithFish(size, [idx(6, 0, size)])).has(shared)).toBe(true);
+    expect(ruledOutBy(p, boardWithFish(size, [])).size).toBe(0);
+  });
+
+  it("never returns fish cells or cells ruled out by hand", () => {
+    const size = 7;
+    const p = blockPuzzle();
+    const b = boardWithFish(size, [idx(3, 3, size), idx(0, 6, size)]);
+    b.cells[idx(3, 0, size)] = CellState.RULED_OUT;
+    const got = ruledOutBy(p, b);
+    expect(got.has(idx(3, 3, size))).toBe(false);
+    expect(got.has(idx(0, 6, size))).toBe(false);
+    expect(got.has(idx(3, 0, size))).toBe(false);
+    // Its neighbour in the same row is still an automatic mark.
+    expect(got.has(idx(3, 1, size))).toBe(true);
   });
 });

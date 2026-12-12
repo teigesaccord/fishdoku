@@ -123,6 +123,70 @@ body {
   filter: brightness(0.95);
 }
 
+/* A puzzle solved in Mlee Mode: a dashed outline and muted colour instead of
+   the solid fish-coloured pill, so it reads as solved but not earned. */
+.solved-badge--mlee {
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--muted);
+}
+
+/* Timer and Mlee toggle share one row; the toggle takes the timer's place
+   while Mlee hides it. */
+.fish-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+  min-height: 1.9em;
+}
+
+.fish-status .fish-timer {
+  margin-top: 0;
+}
+
+.fish-timer[hidden] {
+  display: none;
+}
+
+.mlee-toggle {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border-color: var(--panel-border);
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+}
+
+.mlee-toggle:hover:not(:disabled) {
+  border-color: var(--fish);
+  color: var(--fish);
+}
+
+.mlee-toggle[aria-pressed="true"] {
+  border-color: var(--fish);
+  background: var(--fish-soft);
+  color: var(--fish);
+  font-weight: 700;
+}
+
+/* First tap on an unsolved puzzle: the "no fish" prompt, styled like Clear's. */
+.mlee-toggle[data-confirm] {
+  border-color: var(--conflict);
+  background: var(--conflict-soft);
+  color: var(--conflict);
+}
+
+/* Held on until the first solve: clearly on, but not tappable. Overrides the
+   faded look disabled buttons get elsewhere so the state stays legible. */
+.mlee-toggle--held:disabled {
+  opacity: 0.8;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
 .solved-badge[hidden] {
   display: none;
 }
@@ -270,6 +334,14 @@ button:disabled {
 
 .board-cell[data-state="ruled"] {
   color: var(--muted);
+}
+
+/* Mlee Mode's automatic marks: the cell is still empty, so they are drawn
+   lighter and thinner than a hand-placed x, over the pond tint. */
+.board-cell[data-state="empty"].cell--auto {
+  font-size: calc(var(--cell) * 0.3);
+  letter-spacing: -0.08em;
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
 }
 
 .board-cell[data-state="fish"] {
@@ -501,6 +573,11 @@ button:disabled {
   color: var(--muted);
 }
 
+.help-glyph-auto {
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
+  font-weight: 400;
+}
+
 .help-glyph-conflict {
   color: var(--conflict);
 }
@@ -675,6 +752,11 @@ button:disabled {
 
 .deep-layer[data-role="mini"] .board-cell[data-state="empty"] {
   color: transparent;
+}
+
+/* The small layer map keeps Mlee's automatic marks visible. */
+.deep-layer[data-role="mini"] .board-cell[data-state="empty"].cell--auto {
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
 }
 
 .deep-layer[data-role="mini"] .board-cell[data-pillar] {
