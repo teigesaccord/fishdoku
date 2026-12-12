@@ -27,6 +27,11 @@ export interface WinModel {
   readonly parMs: number;
   /** The species this solve earned, drawn on the overlay. */
   readonly species: Species;
+  /**
+   * Solved in Mlee Mode: say so, with no time, par result or fish. The par
+   * result is never worked out for such a solve. Off when omitted.
+   */
+  readonly mlee?: boolean;
 }
 
 /** How long the "Copied!" confirmation stays on the Share button. */
@@ -105,6 +110,18 @@ export function initWin(overlay: HTMLElement): WinView {
   const view: WinView = {
     show(model: WinModel) {
       const name = model.mode === "deep" ? "Deep" : "Puzzle";
+      clearTimeout(feedbackTimer);
+      shareBtn.textContent = "Share";
+      shareBtn.removeAttribute("data-copied");
+      overlay.classList.remove("win-hidden");
+      if (model.mlee) {
+        message.textContent = `${name} #${model.number} (${model.date}) solved in Mlee Mode!`;
+        for (const el of [time, earned, replay]) {
+          el.textContent = "";
+          el.hidden = true;
+        }
+        return;
+      }
       message.textContent = `${name} #${model.number} (${model.date}) solved!`;
       // Par rides on the time line, so an untimed solve claims neither a time
       // nor a par result rather than reading the missing time as zero.
@@ -118,10 +135,6 @@ export function initWin(overlay: HTMLElement): WinView {
       const isReplay = model.replayMs != null && model.replayMs !== model.solvedMs;
       replay.textContent = isReplay ? `this replay: ${formatTime(model.replayMs!)}` : "";
       replay.hidden = !isReplay;
-      clearTimeout(feedbackTimer);
-      shareBtn.textContent = "Share";
-      shareBtn.removeAttribute("data-copied");
-      overlay.classList.remove("win-hidden");
     },
     hide() {
       overlay.classList.add("win-hidden");

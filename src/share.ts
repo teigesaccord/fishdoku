@@ -37,6 +37,8 @@ export interface ShareModel {
   readonly baseUrl: string;
   /** Which daily puzzle was solved; Classic when omitted. */
   readonly mode?: "classic" | "deep";
+  /** A Mlee puzzle: say so, and omit the time, par result and species. */
+  readonly mlee?: boolean;
 }
 
 /** Build the clipboard message for a solved puzzle. */
@@ -50,7 +52,9 @@ export function shareText(model: ShareModel): string {
   // The first line stays exactly as before, so posts already shared still read
   // the same. Time, par result and species ride on one line, and an untimed
   // solve omits that whole line rather than claiming a zero time.
-  const result = parResult(model.solvedMs, model.parMs);
+  // A Mlee puzzle never claims a time, a par result or a fish.
+  const result = model.mlee ? null : parResult(model.solvedMs, model.parMs);
+  if (model.mlee) lines.push("solved in Mlee Mode");
   if (result !== null) {
     lines.push(`⏱️ ${formatTime(model.solvedMs!)} · ${describePar(result)} · ${model.species}`);
   }

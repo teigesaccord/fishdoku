@@ -157,3 +157,39 @@ describe("win: the overlay", () => {
     expect(overlay.classList.contains("win-hidden")).toBe(true);
   });
 });
+
+describe("win: Mlee Mode", () => {
+  for (const mode of ["classic", "deep"] as const) {
+    it(`says a ${mode} puzzle was solved in Mlee Mode, with no time, par result or fish`, () => {
+      const { overlay, view } = setup();
+      view.show({
+        mode,
+        date: "2026-11-24",
+        number: 2,
+        solvedMs: 100_000,
+        replayMs: 100_000,
+        parMs: 360_000,
+        species: speciesFor(mode, 4),
+        mlee: true,
+      });
+      const name = mode === "deep" ? "Deep" : "Puzzle";
+      expect(text(overlay, ".fish-sub")).toBe(`${name} #2 (2026-11-24) solved in Mlee Mode!`);
+      expect(hidden(overlay, ".win-time")).toBe(true);
+      expect(text(overlay, ".win-time")).toBe("");
+      expect(hidden(overlay, ".win-earned")).toBe(true);
+      expect(text(overlay, ".win-earned")).toBe("");
+      expect(hidden(overlay, ".win-replay")).toBe(true);
+      expect(overlay.classList.contains("win-hidden")).toBe(false);
+    });
+  }
+
+  it("shows the time and fish again for a later solve without Mlee", () => {
+    const { overlay, view } = setup();
+    const model = { date: "2026-11-20", number: 5, solvedMs: 102_000, parMs: 180_000, species: speciesFor("classic", 3) };
+    view.show({ ...model, mlee: true });
+    view.show(model);
+    expect(text(overlay, ".fish-sub")).toBe("Puzzle #5 (2026-11-20) solved!");
+    expect(hidden(overlay, ".win-time")).toBe(false);
+    expect(hidden(overlay, ".win-earned")).toBe(false);
+  });
+});

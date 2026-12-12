@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CellState } from "../core/puzzle";
 import { generateDeepV1 } from "../core/deep/generator";
 import { LAYERS, deepIdx } from "../core/deep/puzzle";
+import { deepRuledOutBy } from "../core/deep/rules";
 import { DeepBoardView } from "./deep-board";
 
 const N = 8;
@@ -119,5 +120,34 @@ describe("deep board view", () => {
     root.querySelectorAll<HTMLButtonElement>(".layer-tab")[0].click();
     expect(view.activeLayer).toBe(0);
     expect(root.querySelectorAll(".layer-tab")[0].getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("deep board view: Mlee automatic marks", () => {
+  it("shows a surface fish's marks on the deep layer and on its layer map", () => {
+    mockWidth(false); // phone: the deep layer is drawn as the small map
+    const root = document.createElement("div");
+    const view = new DeepBoardView(root, () => {});
+    view.setPuzzle(tank);
+    const board = emptyBoard();
+    board.cells[deepIdx(0, 4, 4, N)] = CellState.FISH;
+    view.render(board, { autoMarks: deepRuledOutBy(tank, board) });
+    const deepSection = root.querySelector<HTMLElement>('.deep-layer[data-layer="1"]')!;
+    expect(deepSection.dataset.role).toBe("mini");
+    const deep = layerCells(root, 1);
+    for (const [r, c] of [[4, 4], [3, 4], [5, 4], [4, 3], [4, 5]]) {
+      expect(deep[r * N + c].classList.contains("cell--auto")).toBe(true);
+    }
+    expect(deep[5 * N + 5].classList.contains("cell--auto")).toBe(false);
+    // The surface gets its own row, column and neighbours.
+    expect(layerCells(root, 0)[4 * N + 0].classList.contains("cell--auto")).toBe(true);
+    expect(layerCells(root, 0)[5 * N + 5].classList.contains("cell--auto")).toBe(true);
+
+    // Switching layers keeps the marks; the surface is now the map.
+    view.setActiveLayer(1);
+    expect(layerCells(root, 1)[4 * N + 4].classList.contains("cell--auto")).toBe(true);
+    // Without marks, nothing is drawn.
+    view.render(board);
+    expect(root.querySelectorAll(".cell--auto").length).toBe(0);
   });
 });

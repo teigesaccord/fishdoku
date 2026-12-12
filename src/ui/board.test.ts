@@ -3,7 +3,7 @@ import type { Puzzle, Board } from "../core/puzzle";
 import { CellState, idx } from "../core/puzzle";
 import { generate } from "../core/generator";
 import { assignPondStyles } from "./pond-colors";
-import { BoardController, EMPTY_FILL } from "./board";
+import { AUTO_MARK, BoardController, EMPTY_FILL } from "./board";
 
 /** A fixed puzzle and an all-empty board for it. */
 function fixture(size: number, seed: string): { puzzle: Puzzle; board: Board } {
@@ -279,5 +279,41 @@ describe("board: click and drag", () => {
     const b = live();
     b.els[5].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
     expect(b.cells[5]).toBe(CellState.RULED_OUT);
+  });
+});
+
+describe("board: Mlee automatic marks", () => {
+  it("draws automatic marks on empty cells with their own class", () => {
+    const { puzzle, board } = fixture(7, "board-auto");
+    const controller = new BoardController(root, () => {});
+    controller.setPuzzle(puzzle);
+    board.cells[idx(3, 3, 7)] = CellState.FISH;
+    board.cells[idx(3, 0, 7)] = CellState.RULED_OUT;
+    // The owner passes the marks; a fish or a hand mark in the set is never drawn as one.
+    controller.render(board, { autoMarks: new Set([idx(3, 1, 7), idx(3, 0, 7), idx(3, 3, 7)]) });
+    const cells = cellsOf(root);
+    expect(cells[idx(3, 1, 7)].classList.contains("cell--auto")).toBe(true);
+    expect(cells[idx(3, 1, 7)].textContent).toBe(AUTO_MARK);
+    expect(cells[idx(3, 1, 7)].dataset.state).toBe("empty");
+    expect(cells[idx(3, 1, 7)].getAttribute("aria-label")).toContain("crossed off");
+    // A hand-placed mark keeps its own look.
+    expect(cells[idx(3, 0, 7)].classList.contains("cell--auto")).toBe(false);
+    expect(cells[idx(3, 0, 7)].dataset.state).toBe("ruled");
+    expect(cells[idx(3, 0, 7)].textContent).toBe("x");
+    expect(cells[idx(3, 3, 7)].classList.contains("cell--auto")).toBe(false);
+    // With no marks passed (Mlee off), none are drawn.
+    controller.render(board);
+    expect(cells.some((c) => c.classList.contains("cell--auto"))).toBe(false);
+    expect(cells[idx(3, 1, 7)].textContent).not.toBe(AUTO_MARK);
+  });
+
+  it("tapping an auto-marked cell rules it out, as on any empty cell", () => {
+    const { puzzle, board } = fixture(7, "board-auto");
+    const taps: Array<[number, CellState]> = [];
+    const controller = new BoardController(root, (i, s) => taps.push([i, s]));
+    controller.setPuzzle(puzzle);
+    controller.render(board, { autoMarks: new Set([5]) });
+    cellsOf(root)[5].dispatchEvent(new Event("click"));
+    expect(taps).toEqual([[5, CellState.RULED_OUT]]);
   });
 });

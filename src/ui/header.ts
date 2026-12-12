@@ -5,6 +5,11 @@
  * prev/next buttons disabled at the available bounds. Navigation itself lives in
  * main (via the router); this module only reports tap events so it stays small
  * and testable. The clear button's two-tap confirmation lives in main too (8.2).
+ *
+ * The header also carries the Mlee Mode toggle. While Mlee is on, the timer and
+ * the par are hidden. The toggle only reports taps: whether a tap needs the
+ * "no fish" confirmation, and what it changes, is decided by the app, which
+ * shows the pending confirmation through `setMleePending`.
  */
 
 import { formatTime } from "../share";
@@ -28,7 +33,19 @@ export interface HeaderModel {
   readonly mode?: "classic" | "deep";
   /** That puzzle's par time in ms, from the scoring table. */
   readonly parMs: number;
+  /** Mlee Mode is on right now: timer and par hidden. Off when omitted. */
+  readonly mlee?: boolean;
+  /** Mlee is held on (turned on before the first solve) and can't be turned off. */
+  readonly mleeLocked?: boolean;
+  /** This is a Mlee puzzle: its solved badge says so. */
+  readonly mleePuzzle?: boolean;
 }
+
+/** Label for the Mlee toggle while it waits for its confirming second tap. */
+export const MLEE_CONFIRM_LABEL = "Mlee on? No fish today. Tap again";
+
+/** Title on the toggle while it is held on. */
+export const MLEE_LOCKED_TITLE = "Mlee Mode stays on until this puzzle is solved";
 
 export interface HeaderControls {
   prevBtn: HTMLButtonElement;
@@ -48,6 +65,10 @@ export interface HeaderView {
   onSolvedTap(handler: () => void): void;
   /** Register a handler fired when the player picks a mode in the mode switch. */
   onModeChange(handler: (mode: "classic" | "deep") => void): void;
+  /** Register a handler fired when the Mlee toggle is tapped (never while disabled). */
+  onMleeTap(handler: () => void): void;
+  /** Show or clear the "no fish" confirmation prompt on the Mlee toggle. */
+  setMleePending(pending: boolean): void;
 }
 
 /** The two modes in switch order, with their button labels. */
@@ -92,7 +113,26 @@ export function initHeader(root: HTMLElement, controls: HeaderControls): HeaderV
     return btn;
   });
 
-  root.append(title, modeSwitch, sub, timer, solvedBadge);
+  // Mlee Mode toggle, sitting beside the timer (which it replaces while on).
+  const mleeBtn = document.createElement("button");
+  mleeBtn.type = "button";
+  mleeBtn.className = "mlee-toggle";
+
+  const status = document.createElement("div");
+  status.className = "fish-status";
+  status.append(timer, mleeBtn);
+
+  root.append(title, modeSwitch, sub, status, solvedBadge);
+
+  /** The last rendered Mlee state, so the pending prompt can revert to it. */
+  let mleeOn = false;
+  let pending = false;
+  function renderMlee(): void {
+    mleeBtn.textContent = pending ? MLEE_CONFIRM_LABEL : `Mlee ${mleeOn ? "on" : "off"}`;
+    mleeBtn.setAttribute("aria-pressed", String(mleeOn));
+    if (pending) mleeBtn.dataset.confirm = "";
+    else delete mleeBtn.dataset.confirm;
+  }
 
   const view: HeaderView = {
     render(model: HeaderModel) {
@@ -102,13 +142,22 @@ export function initHeader(root: HTMLElement, controls: HeaderControls): HeaderV
       sub.textContent =
         `${deep ? "Deep" : "Puzzle"} #${model.number} · ${model.date} · ${weekdayName(model.date)}` +
         // Par rides along with the label, so it is written once per load and never
-        // on a timer tick.
-        ` · par ${formatTime(model.parMs)}`;
+        // on a timer tick. Mlee Mode hides it along with the timer.
+        (model.mlee ? "" : ` · par ${formatTime(model.parMs)}`);
+      timer.hidden = model.mlee === true;
+      mleeOn = model.mlee === true;
+      mleeBtn.disabled = model.mleeLocked === true;
+      if (model.mleeLocked) mleeBtn.title = MLEE_LOCKED_TITLE;
+      else mleeBtn.removeAttribute("title");
+      mleeBtn.classList.toggle("mlee-toggle--held", model.mleeLocked === true);
+      renderMlee();
       for (const btn of modeButtons) {
         btn.setAttribute("aria-pressed", String(btn.dataset.mode === (model.mode ?? "classic")));
       }
       solvedBadge.hidden = !model.solved;
-      solvedBadge.textContent = model.solved ? "SOLVED ✓ · SHARE" : "";
+      const mleeSolve = model.solved && model.mleePuzzle === true;
+      solvedBadge.textContent = !model.solved ? "" : mleeSolve ? "SOLVED IN MLEE ✓ · SHARE" : "SOLVED ✓ · SHARE";
+      solvedBadge.classList.toggle("solved-badge--mlee", mleeSolve);
       controls.prevBtn.disabled = !model.canPrev;
       controls.nextBtn.disabled = !model.canNext;
     },
@@ -129,6 +178,15 @@ export function initHeader(root: HTMLElement, controls: HeaderControls): HeaderV
       for (const btn of modeButtons) {
         btn.addEventListener("click", () => handler(btn.dataset.mode as "classic" | "deep"));
       }
+    },
+    onMleeTap(handler: () => void) {
+      mleeBtn.addEventListener("click", () => {
+        if (!mleeBtn.disabled) handler();
+      });
+    },
+    setMleePending(next: boolean) {
+      pending = next;
+      renderMlee();
     },
   };
 

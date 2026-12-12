@@ -158,3 +158,19 @@ describe("help overlay: par and the aquarium", () => {
     expect(overlay.textContent ?? "").toContain("tank page");
   });
 });
+
+describe("help overlay: Mlee Mode", () => {
+  it("has a Mlee Mode section covering what it does, its scope and its cost", () => {
+    const { overlay, btn } = setup();
+    btn.click();
+    const section = overlay.querySelector(".help-mlee");
+    expect(section).not.toBeNull();
+    expect(section!.querySelector("h3")?.textContent).toBe("Mlee Mode");
+    const text = section!.textContent ?? "";
+    expect(text).toContain("hides the timer");
+    expect(text).toContain("crosses off");
+    expect(text).toContain("can't hold a fish");
+    expect(text).toContain("one puzzle in one mode");
+    expect(text).toContain("costs that puzzle's fish");
+  });
+});

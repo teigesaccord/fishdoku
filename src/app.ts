@@ -14,16 +14,22 @@
  * drawing the board, judging a solve) lives behind a small `ModeAdapter`. The
  * aquarium page (`#/tank`) shares the same instance too: it shows the collection
  * in place of a board, stops the clock and never writes a board record.
+ *
+ * Mlee Mode is two flags on the board record. `forfeit` is set when Mlee is
+ * turned on before the puzzle's first solve and is never cleared: such a puzzle
+ * can never earn a fish. `assist` is whether Mlee is on right now, which hides
+ * the timer and par and draws the automatic rule-out marks. It is held on while
+ * `forfeit` is set and the puzzle is unsolved, and toggles freely after a solve.
  */
 
 import type { Puzzle } from "./core/puzzle";
 import { CellState, decodeCells } from "./core/puzzle";
 import { generate } from "./core/generator";
-import { isSolved } from "./core/rules";
+import { isSolved, ruledOutBy } from "./core/rules";
 import type { DeepPuzzle } from "./core/deep/puzzle";
 import { tankCellCount } from "./core/deep/puzzle";
 import { generateDeep } from "./core/deep/generator";
-import { isDeepSolved } from "./core/deep/rules";
+import { deepRuledOutBy, isDeepSolved } from "./core/deep/rules";
 import type { Mode } from "./core/daily";
 import {
   canNextFor,
@@ -51,6 +57,48 @@ import { copyToClipboard, shareText } from "./share";
 
 /** How often the on-screen timer is refreshed. */
 const TICK_MS = 250;
+
+/** How long a two-tap control waits for its confirming second tap. */
+const CONFIRM_WINDOW_MS = 3000;
+
+/** A control that acts only on a second tap within a short window. */
+interface TwoTap {
+  /** First tap arms it; a second tap within the window confirms. */
+  tap(): void;
+  /** Drop a pending confirmation without acting. */
+  reset(): void;
+}
+
+/**
+ * The shared two-tap confirmation: the first tap arms it (`arm` shows the
+ * prompt), and a second tap within the window disarms it and runs `confirm`.
+ * Left alone, it disarms itself when the window ends.
+ */
+function twoTap(ui: { arm(): void; disarm(): void }, confirm: () => void): TwoTap {
+  let deadline = 0; // 0 = no pending confirmation
+  const disarm = () => {
+    deadline = 0;
+    ui.disarm();
+  };
+  return {
+    tap() {
+      const now = Date.now();
+      if (deadline !== 0 && now <= deadline) {
+        disarm();
+        confirm();
+        return;
+      }
+      deadline = now + CONFIRM_WINDOW_MS;
+      ui.arm();
+      setTimeout(() => {
+        if (deadline !== 0 && Date.now() >= deadline) disarm();
+      }, CONFIRM_WINDOW_MS);
+    },
+    reset() {
+      if (deadline !== 0) disarm();
+    },
+  };
+}
 
 /** The DOM elements the app owns, collected by the entry point. */
 export interface AppElements {
@@ -104,8 +152,10 @@ export interface App {
 interface ModeAdapter {
   /** Generate the puzzle for a date, configure its board view and return the cell count. */
   setup(date: string): number;
-  /** Draw the player's cells. */
-  render(cells: CellState[], date: string): void;
+  /** Draw the player's cells, with Mlee's automatic marks (empty when Mlee is off). */
+  render(cells: CellState[], date: string, autoMarks: ReadonlySet<number>): void;
+  /** The empty cells the fish on the board rule out (Mlee's automatic marks). */
+  ruledOut(cells: CellState[]): Set<number>;
   /** Whether the cells solve the loaded puzzle. */
   isSolved(cells: CellState[]): boolean;
   /** That date's par time in ms, from the scoring table for this mode. */
@@ -176,12 +226,16 @@ export function createApp(elements: AppElements): App {
         parMs: fish?.parMs ?? parMs,
         species: speciesFor(mode, fish?.tier ?? COMMON_TIER).name,
         baseUrl: window.location.origin + window.location.pathname,
+        // Only whether this is a Mlee puzzle changes the text, never whether
+        // Mlee happens to be on while sharing.
+        mlee: forfeit,
       }),
     ),
   );
   headerView.onSolvedTap(() => {
     if (solved) showWin();
   });
+  headerView.onMleeTap(() => onMleeTap());
   // Tapping the fish the win screen just showed closes it and opens the aquarium,
   // so the reward the player just earned is also the way into the collection.
   winView.onEarnedTap(() => {
@@ -206,6 +260,10 @@ export function createApp(elements: AppElements): App {
   let mode: Mode = "classic";
   /** Whether the aquarium page is showing instead of a puzzle. */
   let onTank = false;
+  /** This puzzle is a Mlee puzzle (Mlee turned on before its first solve): no fish, ever. */
+  let forfeit = false;
+  /** Mlee Mode is on right now for this puzzle. */
+  let assist = false;
 
   /** The classic puzzle backing `current`; cached so taps never regenerate a size-11 grid. */
   let currentPuzzle: Puzzle | null = null;
@@ -220,9 +278,12 @@ export function createApp(elements: AppElements): App {
         board.setPuzzle(currentPuzzle);
         return size * size;
       },
-      render(c, date) {
+      render(c, date, autoMarks) {
         const size = currentPuzzle?.size ?? sizeFor("classic", date);
-        board.render({ size, cells: c }, { directionSeed: date });
+        board.render({ size, cells: c }, { directionSeed: date, autoMarks });
+      },
+      ruledOut(c) {
+        return currentPuzzle ? ruledOutBy(currentPuzzle, { size: currentPuzzle.size, cells: c }) : new Set();
       },
       isSolved(c) {
         const size = currentPuzzle?.size ?? sizeFor("classic", current);
@@ -245,9 +306,12 @@ export function createApp(elements: AppElements): App {
         deepView.setPuzzle(currentTank);
         return tankCellCount(size);
       },
-      render(c, date) {
+      render(c, date, autoMarks) {
         if (!deepView || !currentTank) return;
-        deepView.render({ size: currentTank.size, cells: c }, { directionSeed: date });
+        deepView.render({ size: currentTank.size, cells: c }, { directionSeed: date, autoMarks });
+      },
+      ruledOut(c) {
+        return currentTank ? deepRuledOutBy(currentTank, { size: currentTank.size, cells: c }) : new Set();
       },
       isSolved(c) {
         return currentTank !== null && isDeepSolved(currentTank, { size: currentTank.size, cells: c });
@@ -302,7 +366,13 @@ export function createApp(elements: AppElements): App {
 
   /** Refresh the header readout: live time while playing, official time once solved. */
   function renderTime(): void {
-    headerView.setTime(solved ? solvedMs : totalElapsed());
+    // Mlee hides the time; the clock itself keeps running underneath.
+    headerView.setTime(assist ? null : solved ? solvedMs : totalElapsed());
+  }
+
+  /** Draw the current board, with Mlee's automatic marks while Mlee is on. */
+  function renderBoard(): void {
+    adapter().render(cells, current, assist ? adapter().ruledOut(cells) : new Set());
   }
 
   /**
@@ -372,6 +442,8 @@ export function createApp(elements: AppElements): App {
       solved = stored.solved;
       elapsedMs = stored.elapsedMs;
       solvedMs = stored.solvedMs;
+      forfeit = stored.forfeit;
+      assist = stored.assist;
       // A solved date always has a fish: either the one it earned when it was
       // solved, or a backfill for a board saved before the aquarium existed.
       fish = solved ? ensureFish() : null;
@@ -381,11 +453,16 @@ export function createApp(elements: AppElements): App {
       elapsedMs = 0;
       solvedMs = null;
       fish = null;
+      forfeit = false;
+      assist = false;
     }
+    // A Mlee puzzle that has never been solved keeps Mlee on, whatever was saved.
+    if (mleeHeld()) assist = true;
+    mleeConfirm.reset();
     runningSince = null;
     resumeClock();
 
-    adapter().render(cells, current);
+    renderBoard();
     headerView.render(headerModel());
     renderTime();
     // A date that was already solved shows the solved board and the header
@@ -403,6 +480,9 @@ export function createApp(elements: AppElements): App {
       canNext: canNextFor(mode, current),
       mode,
       parMs,
+      mlee: assist,
+      mleeLocked: mleeHeld(),
+      mleePuzzle: forfeit,
     };
   }
 
@@ -417,6 +497,9 @@ export function createApp(elements: AppElements): App {
       // The fish this date earned, with the par it was scored against.
       parMs: fish?.parMs ?? parMs,
       species: speciesFor(mode, fish?.tier ?? COMMON_TIER),
+      // A Mlee puzzle always reads as a Mlee solve. A replay finished with Mlee
+      // on does too, but reopening a normal solve shows that solve's result.
+      mlee: forfeit || (replayMs !== null && assist),
     } satisfies WinModel);
   }
 
@@ -433,6 +516,8 @@ export function createApp(elements: AppElements): App {
         solved,
         elapsedMs: totalElapsed(),
         solvedMs,
+        forfeit,
+        assist,
       },
       mode,
     );
@@ -445,8 +530,12 @@ export function createApp(elements: AppElements): App {
    * date can never add a second fish or upgrade the first one. A board saved
    * before solve times existed backfills as the mode's common species with no
    * time, rather than being scored against a zero.
+   *
+   * A Mlee puzzle never has a fish: this returns null before looking at or
+   * writing the aquarium, which also covers the backfill in `load()`.
    */
-  function ensureFish(): AquariumEntry {
+  function ensureFish(): AquariumEntry | null {
+    if (forfeit) return null;
     const find = () =>
       readAquarium().find((entry) => entry.mode === mode && entry.date === current);
     const existing = find();
@@ -468,7 +557,7 @@ export function createApp(elements: AppElements): App {
     if (solved) return; // solved boards are locked for replay
     cells[index] = nextState;
     persist();
-    adapter().render(cells, current);
+    renderBoard();
     checkWin();
   }
 
@@ -482,7 +571,7 @@ export function createApp(elements: AppElements): App {
       // The fish is earned exactly when the solve is first recorded.
       fish = ensureFish();
       persist();
-      adapter().render(cells, current);
+      renderBoard();
       headerView.render(headerModel());
       renderTime();
       showWin(elapsedMs);
@@ -516,42 +605,91 @@ export function createApp(elements: AppElements): App {
       elapsedMs = 0;
       runningSince = null;
     }
+    // Only the cells, the solved flag and the replay timer are reset: whether
+    // this is a Mlee puzzle, and whether Mlee is on, stay as they were.
     solved = false;
     resumeClock();
     cells = emptyCells(cells.length);
     persist();
-    adapter().render(cells, current);
+    renderBoard();
     headerView.render(headerModel());
     renderTime();
     winView.hide();
   }
 
-  // Two-tap "really clear?" confirmation (task 8.2): the first tap asks for
-  // confirmation and reverts after a window; the second tap within it invokes
-  // the handler. No browser dialog is used.
-  const CLEAR_WINDOW_MS = 3000;
-  let clearDeadline = 0; // 0 = no pending confirmation
-  function onClearTap(handler: () => void): void {
-    clearBtn.addEventListener("click", () => {
-      const now = Date.now();
-      if (clearDeadline !== 0 && now <= clearDeadline) {
-        clearDeadline = 0;
+  // Two-tap "really clear?" confirmation (task 8.2), built on the shared
+  // two-tap helper below. No browser dialog is used.
+  const clearConfirm = twoTap(
+    {
+      arm() {
+        clearBtn.textContent = "really clear?";
+        clearBtn.dataset.confirm = "";
+      },
+      disarm() {
         clearBtn.textContent = "Clear";
         delete clearBtn.dataset.confirm;
-        handler();
-        return;
-      }
-      clearDeadline = now + CLEAR_WINDOW_MS;
-      clearBtn.textContent = "really clear?";
-      clearBtn.dataset.confirm = "";
-      setTimeout(() => {
-        if (clearDeadline !== 0 && Date.now() >= clearDeadline) {
-          clearDeadline = 0;
-          clearBtn.textContent = "Clear";
-          delete clearBtn.dataset.confirm;
-        }
-      }, CLEAR_WINDOW_MS);
-    });
+      },
+    },
+    () => clearHandler?.(),
+  );
+  let clearHandler: (() => void) | null = null;
+  function onClearTap(handler: () => void): void {
+    if (clearHandler === null) clearBtn.addEventListener("click", () => clearConfirm.tap());
+    clearHandler = handler;
+  }
+
+  /**
+   * Whether Mlee is held on: this is a Mlee puzzle that has not been solved
+   * yet, so the toggle can't turn it off.
+   */
+  function mleeHeld(): boolean {
+    return forfeit && !everSolved();
+  }
+
+  /**
+   * Whether this puzzle has had its first solve. A recorded solve time says so,
+   * and so does a solved board or an earned fish, which covers boards solved
+   * before solve times were recorded.
+   */
+  function everSolved(): boolean {
+    if (solved || solvedMs !== null) return true;
+    return readAquarium().some((entry) => entry.mode === mode && entry.date === current);
+  }
+
+  /** Apply a Mlee change: save it and redraw the board, header and timer. */
+  function applyMlee(): void {
+    persist();
+    renderBoard();
+    headerView.render(headerModel());
+    renderTime();
+  }
+
+  // Turning Mlee on before the first solve gives up the puzzle's fish, so it
+  // takes two taps, the first one saying what it costs.
+  const mleeConfirm = twoTap(
+    {
+      arm: () => headerView.setMleePending(true),
+      disarm: () => headerView.setMleePending(false),
+    },
+    () => {
+      forfeit = true;
+      assist = true;
+      applyMlee();
+    },
+  );
+
+  /** A tap on the Mlee toggle. */
+  function onMleeTap(): void {
+    if (onTank || mleeHeld()) return;
+    if (everSolved()) {
+      // After the first solve the toggle is free: it never changes the fish,
+      // the recorded solve or whether this is a Mlee puzzle.
+      mleeConfirm.reset();
+      assist = !assist;
+      applyMlee();
+      return;
+    }
+    mleeConfirm.tap();
   }
 
   /** Navigate relative to the current date by whole days, then load the target date. */

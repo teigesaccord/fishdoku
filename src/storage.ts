@@ -9,6 +9,10 @@
  * `solvedMs` is the time of the first solve (kept even if the board is cleared
  * and replayed, so a shared time can't be improved by replaying). The timing
  * fields are optional on read so boards saved before the timer still load.
+ * Two more optional booleans belong to Mlee Mode: `forfeit` marks a puzzle
+ * where Mlee was turned on before its first solve (it can never earn a fish),
+ * and `assist` records whether Mlee is on right now. Both read as `false` when
+ * absent, so boards saved before Mlee Mode load unchanged.
  *
  * Every localStorage access is wrapped in try/catch. If storage throws (blocked
  * cookies, private window quota errors, missing API), the wrapper falls back to
@@ -51,6 +55,10 @@ export interface StoredBoard {
   readonly elapsedMs: number;
   /** Milliseconds taken by the first solve, or null if unsolved or untimed. */
   readonly solvedMs: number | null;
+  /** Mlee was turned on before the first solve: this puzzle earns no fish, ever. */
+  readonly forfeit: boolean;
+  /** Mlee Mode is on right now (timer hidden, automatic rule-out shown). */
+  readonly assist: boolean;
 }
 
 /** The localStorage key for a given `YYYY-MM-DD` date in a mode (Classic by default). */
@@ -63,6 +71,8 @@ interface StoredPayload {
   solved: boolean;
   elapsedMs?: number;
   solvedMs?: number | null;
+  forfeit?: boolean;
+  assist?: boolean;
 }
 
 /** A finite, non-negative millisecond count, or null. */
@@ -128,6 +138,8 @@ export function readBoard(date: string, mode: Mode = "classic"): StoredBoard | n
       solved: parsed.solved,
       elapsedMs: validMs(parsed.elapsedMs) ?? 0,
       solvedMs: validMs(parsed.solvedMs),
+      forfeit: parsed.forfeit === true,
+      assist: parsed.assist === true,
     };
   } catch {
     return null; // corrupt payload -> treat as missing
@@ -143,6 +155,8 @@ export function writeBoard(
     readonly solved: boolean;
     readonly elapsedMs?: number;
     readonly solvedMs?: number | null;
+    readonly forfeit?: boolean;
+    readonly assist?: boolean;
   },
   mode: Mode = "classic",
 ): void {
@@ -151,6 +165,8 @@ export function writeBoard(
     solved: board.solved,
     elapsedMs: Math.round(board.elapsedMs ?? 0),
     solvedMs: board.solvedMs == null ? null : Math.round(board.solvedMs),
+    forfeit: board.forfeit === true,
+    assist: board.assist === true,
   });
   writeRaw(storageKey(date, mode), payload);
 }

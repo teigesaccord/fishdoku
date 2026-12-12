@@ -49,6 +49,32 @@ export function deepConflicts(puzzle: DeepPuzzle, board: DeepBoard): Set<number>
   return result;
 }
 
+/**
+ * The empty cells (flat tank indices) a fish rules out, for Mlee Mode's
+ * automatic marks. Within a fish's own layer that is its row, column, pond and
+ * 8 neighbours; in a neighbouring layer it is the pillar cell at the same
+ * position plus the four cells beside it (the "+" shadow), never its diagonals.
+ * This is exactly the set of empty cells that would conflict with some fish.
+ */
+export function deepRuledOutBy(puzzle: DeepPuzzle, board: DeepBoard): Set<number> {
+  const fishes: number[] = [];
+  for (let i = 0; i < board.cells.length; i++) {
+    if (board.cells[i] === CellState.FISH) fishes.push(i);
+  }
+  const result = new Set<number>();
+  if (fishes.length === 0) return result;
+  for (let i = 0; i < board.cells.length; i++) {
+    if (board.cells[i] !== CellState.EMPTY) continue;
+    for (const f of fishes) {
+      if (fishConflict(i, f, puzzle)) {
+        result.add(i);
+        break;
+      }
+    }
+  }
+  return result;
+}
+
 /** Whether the tank is solved: exactly LAYERS*N fish and none in conflict. */
 export function isDeepSolved(puzzle: DeepPuzzle, board: DeepBoard): boolean {
   if (board.cells.length !== tankCellCount(puzzle.size)) return false;
